@@ -91,6 +91,12 @@ class Cursor {
 					case _: true;
 				}
 
+			case MapTiles(li, brush, cx, cy, flips):
+				switch type {
+					case MapTiles(li2, brush2, cx2, cy2, flips2): li!=li2 || brush!=brush2 || flips!=flips2;
+					case _: true;
+				}
+
 			case Link(fx, fy, tx, ty, color):
 				switch type {
 					case Link(fx2,fy2, tx2,ty2, color2): tx!=tx2 || ty!=ty2 || color!=color2;
@@ -114,6 +120,7 @@ class Cursor {
 				case GridRect(li, cx, cy, wid, hei, col): col;
 				case Entity(li, def, ei, x, y, highlight): ei==null ? def.color : ei.getSmartColor(false);
 				case Tiles(li, tileIds, cx, cy, flips): 0xffffff;
+				case MapTiles(li, brush, cx, cy, flips): 0x72feff;
 				case Link(fx, fy, tx, ty, color): color;
 				case _: 0xffcc00;
 			};
@@ -244,6 +251,26 @@ class Cursor {
 					}
 				}
 
+			case MapTiles(li, brush, cx, cy, flips):
+				initRender();
+				var td = li.getTilesetDef();
+				if( td!=null ) {
+					var gridDiffScale = M.imax(1, M.round( td.tileGridSize / li.def.gridSize ) );
+					var flipX = M.hasBit(flips,0);
+					var flipY = M.hasBit(flips,1);
+					for(cell in brush.cells) {
+						var dx = flipX ? brush.wid-1-cell.dx : cell.dx;
+						var dy = flipY ? brush.hei-1-cell.dy : cell.dy;
+						var bmp = new h2d.Bitmap( td.getTileById(cell.tileId), wrapper );
+						bmp.tile.setCenterRatio(li.def.tilePivotX, li.def.tilePivotY);
+						bmp.x = dx * li.def.gridSize * gridDiffScale;
+						bmp.y = dy * li.def.gridSize * gridDiffScale;
+						var effFlips = cell.flips ^ (flipX ? 1 : 0) ^ (flipY ? 2 : 0);
+						bmp.scaleX = M.hasBit(effFlips,0) ? -1 : 1;
+						bmp.scaleY = M.hasBit(effFlips,1) ? -1 : 1;
+					}
+				}
+
 			case Link(fx, fy, tx, ty, color):
 				initRender();
 
@@ -321,6 +348,12 @@ class Cursor {
 					root.y += ( li.pxParallaxY + cy*li.def.scaledGridSize ) * cam.adjustedZoom;
 					applyLayerScale( li.def.getScale() );
 					centerLabelAbove(li.def.gridSize*0.5, 0);
+
+				case MapTiles(li, brush, cx, cy, flips):
+					root.x += ( li.pxParallaxX + cx*li.def.scaledGridSize ) * cam.adjustedZoom;
+					root.y += ( li.pxParallaxY + cy*li.def.scaledGridSize ) * cam.adjustedZoom;
+					applyLayerScale( li.def.getScale() );
+					centerLabelAbove(li.def.gridSize * brush.wid * 0.5, 0);
 
 				case Link(fx, fy, tx, ty, color):
 					root.x += fx*cam.adjustedZoom;

@@ -49,6 +49,9 @@ class Editor extends Page {
 	var transientSpecial : Null<String> = null;
 	var gestureActive = false;
 	var gestureRectangle = false;
+	var samplingActive = false;
+	var samplingOrigin : Null<Coords> = null;
+	var samplingCurrent : Null<Coords> = null;
 	public var currentAction(get,never) : EditTool;
 		inline function get_currentAction() return transientTool!=null ? transientTool : selectedTool;
 	public var isGestureActive(get,never) : Bool;
@@ -1196,6 +1199,9 @@ class Editor extends Page {
 		transientSpecial = null;
 		gestureActive = false;
 		gestureRectangle = false;
+		samplingActive = false;
+		samplingOrigin = null;
+		samplingCurrent = null;
 	}
 
 	function endGesture() {
@@ -1213,30 +1219,22 @@ class Editor extends Page {
 	}
 
 	function handleEditingMouseDown(ev:hxd.Event, m:Coords) {
-		ui.Tip.clear();
-		gestureRectangle = false;
-		var isLeft = ev.button==0;
-		var isRight = ev.button==1;
-
-		if( !isLeft && !isRight )
-			return;
-
-		// Right click: keep native erase/delete behavior on the current layer
-		if( isRight ) {
-			var eraseAvail = toolAvailabilityFor(ET_Erase);
-			if( !eraseAvail.available ) {
-				N.error(eraseAvail.reason);
-				transientSpecial = "blocked";
-				gestureActive = true;
-				updateToolButtons();
-				return;
-			}
-			setTransientTool(ET_Erase);
-			gestureActive = true;
-			startLayerTool(ev, m, Remove);
+		// While Sample is active, right click clears the current pick state.
+		if( ev.button==1 && selectedTool==ET_Sample ) {
+			resetTransientToolState();
+			selectedTool = ET_Draw;
+			ui.Tip.clear();
+			cursor.set(None);
 			updateToolButtons();
 			return;
 		}
+
+		// Layer editing is left-click only: erasing requires selecting the Erase tool.
+		if( ev.button!=0 )
+			return;
+
+		ui.Tip.clear();
+		gestureRectangle = false;
 
 		var alt = App.ME.isAltDown();
 		var ctrl = App.ME.isCtrlCmdDown();
@@ -1290,11 +1288,10 @@ class Editor extends Page {
 				startLayerTool(ev, m, Remove);
 
 			case ET_Sample:
-				var ok = sampleAt(m);
-				if( ok ) {
-					// Explicit Sample is a one-shot tool: return to Draw after success
-					selectedTool = ET_Draw;
-				}
+				// Sampling is validated on mouse up so a drag can sample a multi-cell area.
+				samplingActive = true;
+				samplingOrigin = m.clone();
+				samplingCurrent = m.clone();
 
 			case ET_Select:
 				selectionTool.forcedRectangle = true;
@@ -1323,6 +1320,14 @@ class Editor extends Page {
 
 	function onMouseUp() {
 		var m = getMouse();
+
+		if( samplingActive ) {
+			if( App.ME.focused )
+				finishSamplingGesture(m);
+			samplingActive = false;
+			samplingOrigin = null;
+			samplingCurrent = null;
+		}
 
 		panTool.stopUsing(m);
 
@@ -1421,6 +1426,124 @@ class Editor extends Page {
 		}
 	}
 
+	function finishSamplingGesture(m:Coords) : Bool {
+		var origin = samplingOrigin!=null ? samplingOrigin : m;
+		var ok = origin.cx==m.cx && origin.cy==m.cy
+			? sampleAt(m)
+			: sampleRect(origin, m);
+
+		if( ok && selectedTool==ET_Sample ) {
+			// Explicit Sample is a one-shot tool: return to Draw after success
+			selectedTool = ET_Draw;
+		}
+		return ok;
+	}
+
+	function sampleRect(origin:Coords, m:Coords) : Bool {
+		if( curLayerInstance==null || curLayerDef==null )
+			return false;
+
+		var li = curLayerInstance;
+		var r = Rect.fromCoords(origin, m);
+		var left = M.imax(0, r.left);
+		var top = M.imax(0, r.top);
+		var right = M.imin(li.cWid-1, r.right);
+		var bottom = M.imin(li.cHei-1, r.bottom);
+		if( left>right || top>bottom )
+			return false;
+
+		var wid = right-left+1;
+		var hei = bottom-top+1;
+
+		switch curLayerDef.type {
+			case Tiles:
+				if( !Std.isOfType(curTool, tool.lt.TileTool) )
+					return false;
+				var t : tool.lt.TileTool = cast curTool;
+				if( t.curTilesetDef==null ) {
+					N.error(L.t._("No tileset assigned: choose a tileset for this layer."));
+					return false;
+				}
+
+				var cells : Array<data.DataTypes.MapBrushCell> = [];
+				var uniqueIds : Array<Int> = [];
+				for(cy in top...bottom+1)
+				for(cx in left...right+1) {
+					var tileInf = li.getTopMostGridTile(cx, cy);
+					if( tileInf==null )
+						continue;
+					cells.push({ dx:cx-left, dy:cy-top, tileId:tileInf.tileId, flips:tileInf.flips });
+					if( !uniqueIds.contains(tileInf.tileId) )
+						uniqueIds.push(tileInf.tileId);
+				}
+
+				if( cells.length==0 ) {
+					N.error(L.t._("No tiles in this area: brush unchanged."));
+					return false;
+				}
+
+				t.selectValue({ ids:uniqueIds, mode:Stamp });
+				t.flipX = false;
+				t.flipY = false;
+				t.setMapBrush(t.curTilesetDef.uid, wid, hei, cells);
+				t.onValuePicking();
+				levelRender.bleepLayerRectCase(li, left, top, wid, hei, 0x72feff);
+				N.quick(L.t._("Sampled map brush: ::w::×::h:: (::n:: tile(s))", { w:wid, h:hei, n:cells.length }));
+				return true;
+
+			case IntGrid:
+				if( !Std.isOfType(curTool, tool.lt.IntGridTool) )
+					return false;
+				var picked = 0;
+				for(cy in top...bottom+1) {
+					for(cx in left...right+1) {
+						var v = li.getIntGrid(cx,cy);
+						if( v>0 ) {
+							picked = v;
+							break;
+						}
+					}
+					if( picked>0 )
+						break;
+				}
+				if( picked<=0 ) {
+					N.error(L.t._("No IntGrid value in this area: brush unchanged."));
+					return false;
+				}
+				var t : tool.lt.IntGridTool = cast curTool;
+				t.selectValue(picked);
+				t.onValuePicking();
+				levelRender.bleepLayerRectCase(li, left, top, wid, hei, li.def.getIntGridValueDef(picked).color);
+				return true;
+
+			case Entities:
+				if( !Std.isOfType(curTool, tool.lt.EntityTool) )
+					return false;
+				var pickedEi : Null<data.inst.EntityInstance> = null;
+				for(ei in li.entityInstances) {
+					var ecx = ei.getCx(li.def);
+					var ecy = ei.getCy(li.def);
+					if( ecx>=left && ecx<=right && ecy>=top && ecy<=bottom ) {
+						pickedEi = ei;
+						break;
+					}
+				}
+				if( pickedEi==null ) {
+					N.error(L.t._("No entity in this area: definition unchanged."));
+					return false;
+				}
+				var t : tool.lt.EntityTool = cast curTool;
+				t.selectValue(pickedEi.defUid);
+				t.onValuePicking();
+				levelRender.bleepEntity(pickedEi);
+				return true;
+
+			case AutoLayer:
+				N.error(L.t._("Auto-layer is generated automatically: nothing to sample."));
+				return false;
+		}
+	}
+
 	function onMouseMove(ev:hxd.Event) {
 		if( !App.ME.hasGlContext )
 			return;
@@ -1474,6 +1597,24 @@ class Editor extends Page {
 			if( ui.Modal.isOpen( ui.modal.panel.EditAllAutoLayerRules ) )
 				ui.Modal.getFirst( ui.modal.panel.EditAllAutoLayerRules ).onEditorMouseMove(m);
 
+			// Active multi-cell sampling preview
+			if( samplingActive && curLayerInstance!=null ) {
+				samplingCurrent = m.clone();
+				var origin = samplingOrigin!=null ? samplingOrigin : m;
+				var r = Rect.fromCoords(origin, m);
+				var left = M.imax(0, r.left);
+				var top = M.imax(0, r.top);
+				var right = M.imin(curLayerInstance.cWid-1, r.right);
+				var bottom = M.imin(curLayerInstance.cHei-1, r.bottom);
+				if( left<=right && top<=bottom ) {
+					cursor.set(
+						GridRect(curLayerInstance, left, top, right-left+1, bottom-top+1, 0x72feff),
+						'Sample ${right-left+1}x${bottom-top+1}'
+					);
+					cursorEvent.cancel = true;
+				}
+			}
+
 			// Default cursor
 			if( !cursorEvent.cancel )
 				cursor.set(None);
@@ -1513,7 +1654,11 @@ class Editor extends Page {
 			jMouseCoords.find(".level").text('Level = ${m.levelX},${m.levelY}');
 			jMouseCoords.find(".world").text('World = ${m.worldX},${m.worldY}');
 		}
-		if( curTool.getRunningRectCWid(m)>0 || selectionTool.getRunningRectCWid(m)>0 ) {
+		if( samplingActive && samplingOrigin!=null ) {
+			var r = Rect.fromCoords(samplingOrigin, m);
+			jMouseCoords.find(".grid").append(' / ${r.wid} x ${r.hei}');
+		}
+		else if( curTool.getRunningRectCWid(m)>0 || selectionTool.getRunningRectCWid(m)>0 ) {
 			var wid = ( curTool.isRunning() ? curTool : selectionTool ).getRunningRectCWid(m);
 			var hei = ( curTool.isRunning() ? curTool : selectionTool ).getRunningRectCHei(m);
 			jMouseCoords.find(".grid").append(' / ${wid} x $hei');
@@ -1858,7 +2003,7 @@ class Editor extends Page {
 		return switch t {
 			case ET_Draw: L.t._("Left click to draw or place on the current layer. Shift+drag draws a rectangle.");
 			case ET_Erase: L.t._("Left click or drag to erase. Shift+drag erases a rectangle.");
-			case ET_Sample: L.t._("Left click to sample the current layer. Explicit Sample returns to Draw after a successful pick.");
+			case ET_Sample: L.t._("Left click to sample one cell, or left drag to sample a multi-cell area. On Tiles, a dragged area becomes a map brush. Explicit Sample returns to Draw after a successful pick.");
 			case ET_Select: L.t._("Left drag to select elements. Dragging inside an existing selection moves it.");
 			case ET_Move: L.t._("Left drag a selection or selectable object to move it. Empty space does not edit the map.");
 			case ET_Copy: L.t._("Left drag a selection or selectable object to copy it. The original is kept.");
@@ -1932,16 +2077,13 @@ class Editor extends Page {
 					switch t {
 						case ET_Erase:
 							lines.push(L.t._("Left click/drag: erase · Shift+drag: rectangle erase"));
-							lines.push(L.t._("Right click: erase (current scheme without map brush)"));
 						case ET_Sample:
-							lines.push(L.t._("Left click: sample single top tile (combo map brush requires scheme B)"));
-							lines.push(L.t._("Right click: erase (current scheme without map brush)"));
+							lines.push(L.t._("Left click: sample single top tile · Left drag: sample multi-cell map brush"));
 						case ET_Fill:
 							lines.push(L.t._("Left click: fill connected tiles once"));
-							lines.push(L.t._("Right click: erase (current scheme without map brush)"));
 						default:
 							lines.push(L.t._("Left click: draw tiles · Shift+drag: rectangle"));
-							lines.push(L.t._("Right click: erase (current scheme without map brush)"));
+							lines.push(L.t._("Select Erase to erase with left click (right click does not edit)."));
 					}
 
 				case IntGrid:
@@ -1949,21 +2091,23 @@ class Editor extends Page {
 						case ET_Erase:
 							lines.push(L.t._("Left click/drag: erase IntGrid value · Shift+drag: rectangle erase"));
 						case ET_Sample:
-							lines.push(L.t._("Left click: sample IntGrid value"));
+							lines.push(L.t._("Left click/drag: sample IntGrid value from the area"));
 						case ET_Fill:
 							lines.push(L.t._("Left click: fill connected IntGrid area once"));
 						default:
-							lines.push(L.t._("Left click: draw IntGrid value · Shift+drag: rectangle · Right click: erase"));
+							lines.push(L.t._("Left click: draw IntGrid value · Shift+drag: rectangle"));
+							lines.push(L.t._("Select Erase to erase with left click (right click does not edit)."));
 					}
 
 				case Entities:
 					switch t {
 						case ET_Erase:
-							lines.push(L.t._("Left click: delete entity or point · Right click: delete entity or point"));
+							lines.push(L.t._("Left click: delete entity or point"));
 						case ET_Sample:
-							lines.push(L.t._("Left click: pick entity definition"));
+							lines.push(L.t._("Left click/drag: pick entity definition from the area"));
 						default:
-							lines.push(L.t._("Left click: place/select entity · Right click: delete entity or point"));
+							lines.push(L.t._("Left click: place/select entity"));
+							lines.push(L.t._("Select Erase to delete an entity or point with left click (right click does not edit)."));
 					}
 
 				case AutoLayer:
@@ -1973,6 +2117,8 @@ class Editor extends Page {
 
 		if( t==ET_Fill )
 			lines.push(L.t._("Left click: fill connected area once; dragging does not repeat"));
+		if( t==ET_Sample )
+			lines.push(L.t._("Right click: clear the current Sample state and return to Draw"));
 
 		lines.push(L.t._("Alt+click: sample · Alt+Shift+drag: select · Ctrl+Alt+drag: copy · Middle mouse: pan"));
 		lines.push(L.t._("Esc: leave a temporary action or return from a non-default tool to Draw"));
@@ -2009,10 +2155,14 @@ class Editor extends Page {
 							fx:tt.flipX ? L.t._("ON") : L.t._("off"),
 							fy:tt.flipY ? L.t._("ON") : L.t._("off"),
 						}));
+						var mb = tt.getActiveMapBrush();
+						if( mb!=null )
+							lines.push(L.t._("Map brush: ::w::×::h:: (::n:: tile(s), empty cells stay transparent)", { w:mb.wid, h:mb.hei, n:mb.cells.length }));
+						else
+							lines.push(L.t._("Sample: left click for one cell · left drag for a multi-cell map brush"));
 						if( td!=null )
 							lines.push(L.t._("Tileset: ::name::", { name:td.identifier }));
 						lines.push(L.t._("Tile stacking: ::state::", { state:L.onOff(settings.v.tileStacking) }));
-						lines.push(L.t._("Combo map brush: not available (requires scheme B). Sample is single-cell only."));
 					}
 
 				case IntGrid:
@@ -2058,6 +2208,10 @@ class Editor extends Page {
 
 		if( curLayerDef!=null && curLayerDef.type==Tiles && Std.isOfType(curTool, tool.lt.TileTool) ) {
 			var tt : tool.lt.TileTool = cast curTool;
+			var mb = tt.getActiveMapBrush();
+			if( mb!=null && (t==ET_Draw || t==ET_Erase || t==ET_Fill || t==ET_Sample) )
+				return mb.wid+"×"+mb.hei;
+
 			if( t==ET_Draw || t==ET_Erase || t==ET_Fill ) {
 				var sel = tt.getSelectedValue();
 				if( tt.isRandomMode() )
@@ -2112,6 +2266,14 @@ class Editor extends Page {
 	}
 
 	function handleToolbarEscape() : Bool {
+		// Cancel an active sampling gesture without changing the brush
+		if( samplingActive ) {
+			resetTransientToolState();
+			cursor.set(None);
+			updateToolButtons();
+			return true;
+		}
+
 		// Cancel an active selection drag first without committing it
 		if( selectionTool.isRunning() ) {
 			selectionTool.cancelGesture();

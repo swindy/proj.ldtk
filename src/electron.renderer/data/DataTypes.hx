@@ -27,6 +27,20 @@ typedef TilesetSelection = {
 	var mode : TileEditMode;
 }
 
+typedef MapBrushCell = {
+	var dx : Int;
+	var dy : Int;
+	var tileId : Int;
+	var flips : Int;
+}
+
+typedef MapBrush = {
+	var tilesetUid : Int;
+	var wid : Int;
+	var hei : Int;
+	var cells : Array<MapBrushCell>;
+}
+
 enum TileEditMode {
 	Stamp;
 	Random;

@@ -7,10 +7,46 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 	public var flipX = false;
 	public var flipY = false;
 	var paintedCells : Map<Int,Bool> = new Map();
+	public var mapBrush : Null<data.DataTypes.MapBrush> = null;
 
 	public function new() {
 		super();
 		selectValue( getSelectedValue() );
+	}
+
+	override function selectValue(v:data.DataTypes.TilesetSelection) {
+		super.selectValue(v);
+		if( mapBrush!=null ) {
+			mapBrush = null;
+			editor.updateToolButtons();
+		}
+	}
+
+	public function getActiveMapBrush() : Null<data.DataTypes.MapBrush> {
+		if( mapBrush==null || curTilesetDef==null || mapBrush.tilesetUid!=curTilesetDef.uid || getMode()!=Stamp )
+			return null;
+		return mapBrush;
+	}
+
+	public function hasMapBrush() : Bool {
+		return getActiveMapBrush()!=null;
+	}
+
+	public function setMapBrush(tilesetUid:Int, wid:Int, hei:Int, cells:Array<data.DataTypes.MapBrushCell>) {
+		mapBrush = {
+			tilesetUid: tilesetUid,
+			wid: wid,
+			hei: hei,
+			cells: cells,
+		};
+		editor.updateToolButtons();
+	}
+
+	public function clearMapBrush() {
+		if( mapBrush!=null ) {
+			mapBrush = null;
+			editor.updateToolButtons();
+		}
 	}
 
 	override function getSelectionMemoryKey():Null<String> {
@@ -86,11 +122,13 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 			case null:
 
 			case Add:
-				if( drawSelectionAt(cx, cy) )
+				var mb = getActiveMapBrush();
+				if( mb!=null ? drawMapBrushAt(cx, cy, mb) : drawSelectionAt(cx, cy) )
 					return true;
 
 			case Remove:
-				if( removeSelectedTileAt(cx, cy) )
+				var mb = getActiveMapBrush();
+				if( mb!=null ? removeMapBrushAt(cx, cy, mb) : removeSelectedTileAt(cx, cy) )
 					return true;
 		}
 
@@ -134,10 +172,14 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 			},
 			function(left,right,top,bottom,pts) {
 				if( getMode()==Stamp && curMode==Add ) {
-					var mask = new Map();
-					for(pt in pts)
-						mask.set( curLayerInstance.coordId(pt.cx,pt.cy), true );
-					drawSelectionInRectangle(left,top, right-left+1, bottom-top+1, mask);
+					if( getActiveMapBrush()!=null )
+						drawMapBrushInRectangle(left,top, right-left+1, bottom-top+1);
+					else {
+						var mask = new Map();
+						for(pt in pts)
+							mask.set( curLayerInstance.coordId(pt.cx,pt.cy), true );
+						drawSelectionInRectangle(left,top, right-left+1, bottom-top+1, mask);
+					}
 				}
 			}
 		);
@@ -146,8 +188,12 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 	override function useOnRectangle(m:Coords, left:Int, right:Int, top:Int, bottom:Int) {
 		super.useOnRectangle(m, left, right, top, bottom);
 
-		if( curMode==Add && !isRandomMode() )
-			return drawSelectionInRectangle(left,top, right-left+1, bottom-top+1);
+		if( curMode==Add && !isRandomMode() ) {
+			if( getActiveMapBrush()!=null )
+				return drawMapBrushInRectangle(left,top, right-left+1, bottom-top+1);
+			else
+				return drawSelectionInRectangle(left,top, right-left+1, bottom-top+1);
+		}
 
 		var anyChange = false;
 		for(cx in left...right+1)
@@ -221,6 +267,76 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 			}
 		}
 
+		return anyChange;
+	}
+
+	function drawMapBrushAt(cx:Int, cy:Int, mb:data.DataTypes.MapBrush) : Bool {
+		var li = curLayerInstance;
+		var anyChange = false;
+		for(cell in mb.cells) {
+			var x = cx + ( flipX ? mb.wid-1-cell.dx : cell.dx );
+			var y = cy + ( flipY ? mb.hei-1-cell.dy : cell.dy );
+			if( li.isValid(x,y) && !hasAlreadyPaintedAt(x,y) ) {
+				var flips = cell.flips ^ (flipX ? 1 : 0) ^ (flipY ? 2 : 0);
+				li.addGridTile(x, y, cell.tileId, flips, settings.v.tileStacking && !curTilesetDef.isTileOpaque(cell.tileId));
+				if( settings.v.tileStacking )
+					markAsPainted(x,y);
+				editor.curLevelTimeline.markGridChange(li, x, y);
+				anyChange = true;
+			}
+		}
+		return anyChange;
+	}
+
+	function removeMapBrushAt(cx:Int, cy:Int, mb:data.DataTypes.MapBrush) : Bool {
+		var li = curLayerInstance;
+		var anyChange = false;
+		for(cell in mb.cells) {
+			var x = cx + ( flipX ? mb.wid-1-cell.dx : cell.dx );
+			var y = cy + ( flipY ? mb.hei-1-cell.dy : cell.dy );
+			if( !li.isValid(x,y) || hasAlreadyPaintedAt(x,y) )
+				continue;
+
+			editor.curLevelTimeline.markGridChange(li, x, y);
+			var changed = settings.v.tileStacking
+				? li.removeTopMostGridTile(x,y,true)
+				: li.removeAllGridTiles(x,y,true);
+			if( changed ) {
+				markAsPainted(x,y);
+				anyChange = true;
+			}
+		}
+		return anyChange;
+	}
+
+	function drawMapBrushInRectangle(left:Int, top:Int, wid:Int, hei:Int, ?onlyCoordsMask:Map<Int,Bool>) : Bool {
+		var mb = getActiveMapBrush();
+		if( mb==null )
+			return false;
+
+		var li = curLayerInstance;
+		var anyChange = false;
+		for(cy in top...top+hei)
+		for(cx in left...left+wid) {
+			if( onlyCoordsMask!=null && !onlyCoordsMask.exists(li.coordId(cx,cy)) )
+				continue;
+
+			var bx = (cx-left) % mb.wid;
+			var by = (cy-top) % mb.hei;
+			for(cell in mb.cells) {
+				var cellDx = flipX ? mb.wid-1-cell.dx : cell.dx;
+				var cellDy = flipY ? mb.hei-1-cell.dy : cell.dy;
+				if( cellDx==bx && cellDy==by ) {
+					var flips = cell.flips ^ (flipX ? 1 : 0) ^ (flipY ? 2 : 0);
+					li.addGridTile(cx, cy, cell.tileId, flips, settings.v.tileStacking && !curTilesetDef.isTileOpaque(cell.tileId));
+					if( settings.v.tileStacking )
+						markAsPainted(cx,cy);
+					editor.curLevelTimeline.markGridChange(li, cx, cy);
+					anyChange = true;
+					break;
+				}
+			}
+		}
 		return anyChange;
 	}
 
@@ -335,7 +451,14 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 		else if( curLayerInstance.isValid(m.cx,m.cy) ) {
 			var sel = getSelectedValue();
 			var flips = M.makeBitsFromBools(flipX, flipY);
-			if( isRandomMode() )
+			var mb = getActiveMapBrush();
+			if( mb!=null ) {
+				editor.cursor.set(
+					MapTiles(curLayerInstance, mb, m.cx, m.cy, flips),
+					'Map brush ${mb.wid}x${mb.hei}'
+				);
+			}
+			else if( isRandomMode() )
 				editor.cursor.set(
 					Tiles(curLayerInstance, [ sel.ids[Std.random(sel.ids.length)] ], m.cx, m.cy, flips)
 					// sel.ids.length>1 ? "R" : null
@@ -398,6 +521,10 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 	}
 
 	public function saveSelection() {
+		if( getActiveMapBrush()!=null ) {
+			N.error(L.t._("Map brush cannot be saved with the tileset selection."));
+			return;
+		}
 		curTilesetDef.saveSelection( getSelectedValue() );
 		editor.ge.emit( TilesetSelectionSaved(curTilesetDef) );
 		N.msg("Saved selection");
