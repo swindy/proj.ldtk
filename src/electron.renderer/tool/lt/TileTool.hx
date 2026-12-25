@@ -102,6 +102,11 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 		var initialTileId : Null<Int> = topTile!=null ? topTile.tileId : null;
 		var flips = M.makeBitsFromBools(flipX, flipY);
 
+		// Filling a connected region with the exact same single tile is a no-op.
+		if( curMode==Add && getMode()==Stamp && isPaintingSingleTile()
+			&& topTile!=null && topTile.tileId==getSelectedValue().ids[0] && topTile.flips==flips )
+			return false;
+
 		return _floodFillImpl(
 			m,
 			function(cx,cy) {

@@ -127,7 +127,6 @@ class Tip extends dn.Process {
 
 
 	public static function attach(jTarget:js.jquery.JQuery, str:String, ?keys:Array<Int>, ?className:String, ?forceBelow:Bool) {
-		var cur : Tip = null;
 		if( jTarget.is("input") && jTarget.attr("id")!=null ) {
 			var jLabel = App.ME.jPage.find("[for="+jTarget.attr("id")+"]");
 			if( jLabel.has(jTarget.get(0)).length>0 )
@@ -136,18 +135,35 @@ class Tip extends dn.Process {
 				jTarget = jTarget.add(jLabel);
 		}
 
+		attachDynamic(jTarget, ()->str, keys, className, forceBelow);
+	}
+
+	/**
+		Same as attach(), but the text is computed when the tip is actually shown.
+		Return null from provider to suppress the tip.
+	**/
+	public static function attachDynamic(jTarget:js.jquery.JQuery, provider:Void->String, ?keys:Array<Int>, ?className:String, ?forceBelow:Bool) {
+		var cur : Tip = null;
+
+		function show() {
+			if( cur==null && !jTarget.hasClass("disableTip") && App.ME.focused ) {
+				var str = provider();
+				if( str!=null && str.length>0 )
+					cur = new Tip(jTarget, str, keys, className, forceBelow);
+			}
+		}
+
+		function hide() {
+			if( cur!=null ) {
+				cur.destroy();
+				cur = null;
+			}
+		}
+
 		jTarget
 			.off(".tip")
-			.on( "mouseenter.tip", function(ev) {
-				if( cur==null && !jTarget.hasClass("disableTip") && App.ME.focused )
-					cur = new Tip(jTarget, str, keys, className, forceBelow);
-			})
-			.on( "mouseleave.tip", function(ev) {
-				if( cur!=null ) {
-					cur.destroy();
-					cur = null;
-				}
-			});
+			.on("mouseenter.tip focus.tip", show)
+			.on("mouseleave.tip blur.tip", hide);
 	}
 
 	function hide() {

@@ -24,6 +24,9 @@ class Tool<T> extends dn.Process {
 	var rectangle = false;
 	var startTime = 0.;
 	var palette : Null<ui.ToolPalette>;
+	var pendingEditMode : Null<ToolEditMode> = null;
+	public var forcedRectangle = false;
+	public var ignoreShiftModifier = false;
 
 	private function new() {
 		super(Editor.ME);
@@ -87,6 +90,22 @@ class Tool<T> extends dn.Process {
 	public function canEdit() return getSelectedValue()!=null && editor.isCurrentLayerVisible() && App.ME.hasGlContext;
 	public function isRunning() return curMode!=null;
 
+	/**
+		Prepare an edit mode to be consumed by the next startUsing() call.
+		Used by the Editing toolbar to start an explicit Draw/Erase gesture without faking keys.
+	**/
+	public function prepareEditMode(mode:Null<ToolEditMode>) {
+		pendingEditMode = mode;
+	}
+
+	/**
+		Cancel an ongoing gesture without committing its stopUsing() logic.
+	**/
+	public function cancelUsing() {
+		curMode = null;
+		pendingEditMode = null;
+	}
+
 	public function startUsing(ev:hxd.Event, m:Coords, ?extraParam:String) {
 		App.ME.requestCpu();
 		curMode = null;
@@ -95,14 +114,20 @@ class Tool<T> extends dn.Process {
 
 		// Start tool
 		button = ev.button;
-		switch button {
-			case 0:
-				curMode = Add;
-				if( App.ME.isMacCtrlDown() )
-					curMode = Remove;
+		if( pendingEditMode!=null ) {
+			curMode = pendingEditMode;
+			pendingEditMode = null;
+		}
+		else {
+			switch button {
+				case 0:
+					curMode = Add;
+					if( App.ME.isMacCtrlDown() )
+						curMode = Remove;
 
-			case 1:
-				curMode = Remove;
+				case 1:
+					curMode = Remove;
+			}
 		}
 
 		if( !canEdit() && ( curMode==Add || curMode==Remove ) ) {
@@ -110,13 +135,41 @@ class Tool<T> extends dn.Process {
 			return;
 		}
 
-		rectangle = App.ME.isShiftDown();
+		rectangle = forcedRectangle || !ignoreShiftModifier && App.ME.isShiftDown();
+		forcedRectangle = false;
+		ignoreShiftModifier = false;
 		origin = m;
 		lastMouse = m;
 		if( checkOutOfBounds() && !rectangle && useAt(m,false) ) {
 			ev.cancel = true;
 			onEditAnything();
 		}
+	}
+
+	/**
+		Run the existing connected fill logic exactly once, with normal history saving.
+	**/
+	public function fillOnce(m:Coords) : Bool {
+		if( !canEdit() )
+			return false;
+
+		var prevMode = curMode;
+		curMode = Add;
+		clickingOutsideBounds = !curLevel.inBounds(m.levelX, m.levelY);
+
+		var changed = checkOutOfBounds() && useFloodfillAt(m);
+		if( changed ) {
+			onEditAnything();
+			if( needHistorySaving ) {
+				LOG.userAction(getShortName()+": Flood fill, mode="+curMode+", in "+curLayerInstance);
+				saveToHistory();
+				needHistorySaving = false;
+			}
+		}
+
+		curMode = prevMode;
+		App.ME.requestCpu();
+		return changed;
 	}
 
 

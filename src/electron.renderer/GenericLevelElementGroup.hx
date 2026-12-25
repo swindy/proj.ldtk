@@ -107,6 +107,10 @@ class GenericLevelElementGroup {
 		invalidateSelectRender();
 	}
 
+	public function hasSelectionRects() {
+		return originalRects.length>0;
+	}
+
 	public function getSelectedLayerInstances() {
 		var map = new Map();
 		for(ge in elements)

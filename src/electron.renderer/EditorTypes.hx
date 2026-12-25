@@ -128,6 +128,23 @@ enum ToolEditMode {
 	Remove;
 }
 
+enum EditTool {
+	ET_Draw;
+	ET_Erase;
+	ET_Sample;
+	ET_Select;
+	ET_Move;
+	ET_Copy;
+	ET_Fill;
+}
+
+enum SelectionGesture {
+	SG_Default;
+	SG_BoxSelect;
+	SG_MoveTarget;
+	SG_CopyTarget;
+}
+
 enum RectHandlePos {
 	Top;
 	Bottom;

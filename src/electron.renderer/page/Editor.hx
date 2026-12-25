@@ -43,6 +43,17 @@ class Editor extends Page {
 	var doNothingTool : tool.lt.DoNothing;
 	var invalidatedMouseCoords = true;
 
+	// Editing toolbar state: a persistent selected tool and a transient action (shortcuts, gestures)
+	public var selectedTool(default,null) : EditTool = ET_Draw;
+	var transientTool : Null<EditTool> = null;
+	var transientSpecial : Null<String> = null;
+	var gestureActive = false;
+	var gestureRectangle = false;
+	public var currentAction(get,never) : EditTool;
+		inline function get_currentAction() return transientTool!=null ? transientTool : selectedTool;
+	public var isGestureActive(get,never) : Bool;
+		inline function get_isGestureActive() return gestureActive;
+
 	public var needSaving = false;
 	public var worldMode(default,null) = false;
 	public var curWorldDepth = 0;
@@ -216,7 +227,7 @@ class Editor extends Page {
 		// Space bar blocking
 		new J(js.Browser.window).off().keydown( function(ev) {
 			var e = new J(ev.target);
-			if( ev.keyCode==K.SPACE && !e.is("input") && !e.is("textarea") )
+			if( ev.keyCode==K.SPACE && !e.is("input") && !e.is("textarea") && !e.is("button") )
 				ev.preventDefault();
 		});
 	}
@@ -280,6 +291,11 @@ class Editor extends Page {
 
 		watcher.clearAllWatches();
 		ui.modal.Dialog.closeAll();
+
+		if( project!=p ) {
+			selectedTool = ET_Draw;
+			resetTransientToolState();
+		}
 
 		project = p;
 		project.tidy();
@@ -638,6 +654,9 @@ class Editor extends Page {
 					clearSpecialTool();
 				else if( ui.Modal.hasAnyOpen() )
 					ui.Modal.closeLatest();
+				else if( handleToolbarEscape() ) {
+					// One Esc only exits one toolbar/transient state.
+				}
 				else if( selectionTool.any() )
 					selectionTool.clear();
 
@@ -973,10 +992,13 @@ class Editor extends Page {
 
 		cursor.set(None);
 		curTool.onToolActivation();
+		updateToolButtons();
 	}
 
 	public function clearSpecialTool() {
 		if( specialTool!=null ) {
+			if( transientSpecial=="pick" )
+				transientSpecial = null;
 			specialTool.destroy();
 			specialTool = null;
 			updateTool();
@@ -1123,30 +1145,180 @@ class Editor extends Page {
 		var m = getMouse();
 
 		panTool.startUsing(ev,m);
+		if( panTool.isRunning() )
+			setTransientSpecial( panTool.isZooming() ? "zoom" : "pan" );
 
 		if( !ev.cancel && ui.ValuePicker.exists() )
 			ui.ValuePicker.ME.onMouseDown(ev, m);
 
-		if( !ev.cancel && resizeTool!=null && !ui.ValuePicker.exists() )
+		if( !ev.cancel && resizeTool!=null && !ui.ValuePicker.exists() ) {
 			resizeTool.onMouseDown( ev, m );
+			if( resizeTool.isRunning() )
+				setTransientSpecial("resize");
+		}
 
 		if( !ev.cancel && !project.isBackup() && !ui.ValuePicker.exists() )
 			rulers.onMouseDown( ev, m );
 
 		if( !ev.cancel && !worldMode && !project.isBackup() ) {
-			if( App.ME.isAltDown() || ev.button==0 && selectionTool.isOveringSelection(m) || ev.button==0 && hasEntityInThisLayer(m) )
-				selectionTool.startUsing( ev, m );
-			else if( isSpecialToolActive() )
-				specialTool.startUsing( ev, m )
+			if( isSpecialToolActive() ) {
+				specialTool.startUsing( ev, m );
+				if( specialTool.isRunning() )
+					setTransientSpecial("pick");
+			}
 			else
-				curTool.startUsing( ev, m );
+				handleEditingMouseDown(ev, m);
 		}
 
 		if( !ev.cancel )
 			worldTool.onMouseDown(ev, m);
 
 		if( !ev.cancel && project.isBackup() )
-			N.error("Backup files should not be edited directly");
+			N.error(L.t._("Backup files should not be edited directly"));
+	}
+
+	function setTransientTool(t:Null<EditTool>) {
+		transientTool = t!=selectedTool ? t : null;
+		transientSpecial = null;
+	}
+
+	function setTransientSpecial(kind:Null<String>) {
+		transientTool = null;
+		transientSpecial = kind;
+		gestureActive = kind!=null;
+		if( kind!=null )
+			ui.Tip.clear();
+		updateToolButtons();
+	}
+
+	function resetTransientToolState() {
+		transientTool = null;
+		transientSpecial = null;
+		gestureActive = false;
+		gestureRectangle = false;
+	}
+
+	function endGesture() {
+		if( !gestureActive && transientTool==null && transientSpecial==null )
+			return;
+		resetTransientToolState();
+		updateToolButtons();
+	}
+
+	function startLayerTool(ev:hxd.Event, m:Coords, mode:Null<ToolEditMode>) {
+		if( curTool==null )
+			return;
+		curTool.prepareEditMode(mode);
+		curTool.startUsing(ev, m);
+	}
+
+	function handleEditingMouseDown(ev:hxd.Event, m:Coords) {
+		ui.Tip.clear();
+		gestureRectangle = false;
+		var isLeft = ev.button==0;
+		var isRight = ev.button==1;
+
+		if( !isLeft && !isRight )
+			return;
+
+		// Right click: keep native erase/delete behavior on the current layer
+		if( isRight ) {
+			var eraseAvail = toolAvailabilityFor(ET_Erase);
+			if( !eraseAvail.available ) {
+				N.error(eraseAvail.reason);
+				transientSpecial = "blocked";
+				gestureActive = true;
+				updateToolButtons();
+				return;
+			}
+			setTransientTool(ET_Erase);
+			gestureActive = true;
+			startLayerTool(ev, m, Remove);
+			updateToolButtons();
+			return;
+		}
+
+		var alt = App.ME.isAltDown();
+		var ctrl = App.ME.isCtrlCmdDown();
+		var shift = App.ME.isShiftDown();
+
+		// Existing Alt+click shortcuts stay available and are highlighted temporarily
+		if( alt ) {
+			setTransientTool( ctrl ? ET_Copy : shift ? ET_Select : ET_Sample );
+			gestureActive = true;
+			gestureRectangle = shift;
+			selectionTool.startUsing(ev, m);
+			updateToolButtons();
+			return;
+		}
+
+		var avail = toolAvailabilityFor(selectedTool);
+		if( !avail.available ) {
+			N.error(avail.reason);
+			transientSpecial = "blocked";
+			gestureActive = true;
+			updateToolButtons();
+			return;
+		}
+
+		// Default Draw tool keeps all native behaviors
+		if( selectedTool==ET_Draw ) {
+			var overSelection = selectionTool.isOveringSelection(m);
+			var onEntity = hasEntityInThisLayer(m);
+			if( overSelection || onEntity ) {
+				setTransientTool( overSelection ? ET_Move : ET_Select );
+				gestureActive = true;
+				selectionTool.startUsing(ev, m);
+			}
+			else {
+				setTransientTool(null);
+				gestureActive = true;
+				startLayerTool(ev, m, null);
+			}
+			updateToolButtons();
+			return;
+		}
+
+		// Explicit persistent tools
+		setTransientTool(null);
+		gestureActive = true;
+		switch selectedTool {
+			case ET_Draw:
+				startLayerTool(ev, m, null);
+
+			case ET_Erase:
+				startLayerTool(ev, m, Remove);
+
+			case ET_Sample:
+				var ok = sampleAt(m);
+				if( ok ) {
+					// Explicit Sample is a one-shot tool: return to Draw after success
+					selectedTool = ET_Draw;
+				}
+
+			case ET_Select:
+				selectionTool.forcedRectangle = true;
+				selectionTool.pendingGesture = SG_BoxSelect;
+				gestureRectangle = true;
+				selectionTool.startUsing(ev, m);
+
+			case ET_Move:
+				selectionTool.forcedRectangle = false;
+				selectionTool.ignoreShiftModifier = true;
+				selectionTool.pendingGesture = SG_MoveTarget;
+				selectionTool.startUsing(ev, m);
+
+			case ET_Copy:
+				selectionTool.forcedRectangle = false;
+				selectionTool.ignoreShiftModifier = true;
+				selectionTool.pendingGesture = SG_CopyTarget;
+				selectionTool.startUsing(ev, m);
+
+			case ET_Fill:
+				curTool.fillOnce(m);
+		}
+
+		updateToolButtons();
 	}
 
 	function onMouseUp() {
@@ -1171,6 +1343,82 @@ class Editor extends Page {
 			worldTool.onMouseUp(m);
 
 		rulers.onMouseUp( m );
+
+		endGesture();
+	}
+
+	public function notifyNoSelectionTarget(isCopy:Bool) {
+		N.error( isCopy
+			? L.t._("No target to copy: move over an object or an existing selection.")
+			: L.t._("No target to move: move over an object or an existing selection.")
+		);
+	}
+
+	function sampleAt(m:Coords) : Bool {
+		if( curLayerInstance==null || curLayerDef==null )
+			return false;
+
+		var li = curLayerInstance;
+		switch curLayerDef.type {
+			case Tiles:
+				if( !Std.isOfType(curTool, tool.lt.TileTool) )
+					return false;
+				var t : tool.lt.TileTool = cast curTool;
+				if( t.curTilesetDef==null ) {
+					N.error(L.t._("No tileset assigned: choose a tileset for this layer."));
+					return false;
+				}
+				var tileInf = li.getTopMostGridTile(m.cx, m.cy);
+				if( tileInf==null ) {
+					N.error(L.t._("No tile at this position: brush unchanged."));
+					return false;
+				}
+				var savedSel = t.curTilesetDef.getSavedSelectionFor(tileInf.tileId);
+				if( savedSel!=null && !t.selectedValueHasAny(savedSel.ids) )
+					t.selectValue({ ids:savedSel.ids.copy(), mode:savedSel.mode });
+				else
+					t.selectValue({ ids:[tileInf.tileId], mode:t.getMode() });
+				t.flipX = M.hasBit(tileInf.flips, 0);
+				t.flipY = M.hasBit(tileInf.flips, 1);
+				t.onValuePicking();
+				levelRender.bleepLayerRectCase(li, m.cx, m.cy, 1, 1, 0xffcc00);
+				N.quick(L.t._("Loaded selection of ::n:: tiles", { n:t.getSelectedValue().ids.length }));
+				return true;
+
+			case IntGrid:
+				if( !Std.isOfType(curTool, tool.lt.IntGridTool) )
+					return false;
+				var v = li.isValid(m.cx,m.cy) ? li.getIntGrid(m.cx,m.cy) : 0;
+				if( v<=0 ) {
+					N.error(L.t._("No IntGrid value at this position: brush unchanged."));
+					return false;
+				}
+				var t : tool.lt.IntGridTool = cast curTool;
+				t.selectValue(v);
+				t.onValuePicking();
+				levelRender.bleepLayerRectCase(li, m.cx, m.cy, 1, 1, li.getIntGridColorAt(m.cx,m.cy));
+				return true;
+
+			case Entities:
+				if( !Std.isOfType(curTool, tool.lt.EntityTool) )
+					return false;
+				var t : tool.lt.EntityTool = cast curTool;
+				var ge = getGenericLevelElementAt(m, null, true);
+				switch ge {
+					case Entity(_, ei), PointField(_, ei, _, _):
+						t.selectValue(ei.defUid);
+						t.onValuePicking();
+						levelRender.bleepEntity(ei);
+						return true;
+					case _:
+						N.error(L.t._("No entity at this position: definition unchanged."));
+						return false;
+				}
+
+			case AutoLayer:
+				N.error(L.t._("Auto-layer is generated automatically: nothing to sample."));
+				return false;
+		}
 	}
 
 	function onMouseMove(ev:hxd.Event) {
@@ -1198,7 +1446,8 @@ class Editor extends Page {
 			}
 
 			if( !ev.cancel && !worldMode && !ui.ValuePicker.exists() ) {
-				if( App.ME.isAltDown() || selectionTool.isRunning() || selectionTool.isOveringSelection(m) && !curTool.isRunning() || hasEntityInThisLayer(m) ) {
+				var explicitSelectionCursor = selectedTool==ET_Sample || selectedTool==ET_Select || selectedTool==ET_Move || selectedTool==ET_Copy;
+				if( App.ME.isAltDown() || selectionTool.isRunning() || explicitSelectionCursor || selectionTool.isOveringSelection(m) && !curTool.isRunning() || hasEntityInThisLayer(m) ) {
 					selectionTool.onMouseMove(ev,m);
 					selectionTool.onMouseMoveCursor(cursorEvent,m);
 				}
@@ -1474,6 +1723,8 @@ class Editor extends Page {
 		curLayerDefUid = li.def.uid;
 		ge.emit(LayerInstanceSelected(li));
 		clearSpecialTool();
+		resetTransientToolState();
+		validateSelectedTool();
 		ui.Tip.clear();
 
 		updateEditOptions();
@@ -1578,17 +1829,402 @@ class Editor extends Page {
 		return settings.v.grid || !layerSupportsFreeMode();
 	}
 
+	function getToolFromName(name:String) : Null<EditTool> {
+		return switch name {
+			case "draw": ET_Draw;
+			case "erase": ET_Erase;
+			case "sample": ET_Sample;
+			case "select": ET_Select;
+			case "move": ET_Move;
+			case "copy": ET_Copy;
+			case "fill": ET_Fill;
+			case _: null;
+		}
+	}
+
+	function getToolLabel(t:EditTool) : String {
+		return switch t {
+			case ET_Draw: L.t._("Draw");
+			case ET_Erase: L.t._("Erase");
+			case ET_Sample: L.t._("Sample");
+			case ET_Select: L.t._("Select");
+			case ET_Move: L.t._("Move");
+			case ET_Copy: L.t._("Copy");
+			case ET_Fill: L.t._("Fill");
+		}
+	}
+
+	function getToolDescription(t:EditTool) : String {
+		return switch t {
+			case ET_Draw: L.t._("Left click to draw or place on the current layer. Shift+drag draws a rectangle.");
+			case ET_Erase: L.t._("Left click or drag to erase. Shift+drag erases a rectangle.");
+			case ET_Sample: L.t._("Left click to sample the current layer. Explicit Sample returns to Draw after a successful pick.");
+			case ET_Select: L.t._("Left drag to select elements. Dragging inside an existing selection moves it.");
+			case ET_Move: L.t._("Left drag a selection or selectable object to move it. Empty space does not edit the map.");
+			case ET_Copy: L.t._("Left drag a selection or selectable object to copy it. The original is kept.");
+			case ET_Fill: L.t._("Left click to fill the connected area once. Dragging does not repeat the fill.");
+		}
+	}
+
+	function toolAvailabilityFor(t:EditTool) : { available:Bool, reason:String } {
+		function refuse(reason:String) return { available:false, reason:reason };
+		function allow() return { available:true, reason:"" };
+
+		if( project==null || curLevel==null )
+			return refuse(L.t._("No level loaded."));
+
+		if( project.isBackup() )
+			return t==ET_Select || t==ET_Move || t==ET_Copy
+				? allow()
+				: refuse(L.t._("Backup is read-only: save a copy to edit."));
+
+		if( worldMode )
+			return refuse(L.t._("World view: return to a level to use layer tools."));
+
+		if( curLayerDef==null || curLayerInstance==null )
+			return refuse(L.t._("No layer available: create or select a layer first."));
+
+		var isWriteTool = t==ET_Draw || t==ET_Erase || t==ET_Sample || t==ET_Fill;
+		if( !levelRender.isLayerVisible(curLayerInstance) && isWriteTool )
+			return refuse(L.t._("Layer hidden: show the current layer to continue."));
+
+		switch curLayerDef.type {
+			case Tiles:
+				var td = curLayerInstance.getTilesetDef();
+				if( isWriteTool && td==null )
+					return refuse(L.t._("No tileset assigned: choose a tileset for this layer."));
+				if( isWriteTool && td!=null && !td.isAtlasLoaded() )
+					return refuse(L.t._("Tileset not loaded: wait for it or check the image path."));
+				return allow();
+
+			case IntGrid:
+				if( (t==ET_Draw || t==ET_Sample || t==ET_Fill) && curLayerDef.countIntGridValues()==0 )
+					return refuse(L.t._("No IntGrid values defined: define a value first."));
+				return allow();
+
+			case Entities:
+				if( t==ET_Fill )
+					return refuse(L.t._("Fill is not available on Entity layers."));
+				if( (t==ET_Draw || t==ET_Sample) && project.defs.entities.length==0 )
+					return refuse(L.t._("No entity definitions: define an entity first."));
+				return allow();
+
+			case AutoLayer:
+				if( isWriteTool )
+					return refuse(L.t._("Auto-layer is generated automatically: edit rules or source layers."));
+				return allow();
+		}
+	}
+
+	function validateSelectedTool() {
+		if( project==null || worldMode )
+			return;
+		if( selectedTool!=ET_Draw && !toolAvailabilityFor(selectedTool).available )
+			selectedTool = ET_Draw;
+	}
+
+	function getToolShortcuts(t:EditTool) : String {
+		var lines : Array<String> = [];
+
+		if( curLayerDef!=null ) {
+			switch curLayerDef.type {
+				case Tiles:
+					switch t {
+						case ET_Erase:
+							lines.push(L.t._("Left click/drag: erase · Shift+drag: rectangle erase"));
+							lines.push(L.t._("Right click: erase (current scheme without map brush)"));
+						case ET_Sample:
+							lines.push(L.t._("Left click: sample single top tile (combo map brush requires scheme B)"));
+							lines.push(L.t._("Right click: erase (current scheme without map brush)"));
+						case ET_Fill:
+							lines.push(L.t._("Left click: fill connected tiles once"));
+							lines.push(L.t._("Right click: erase (current scheme without map brush)"));
+						default:
+							lines.push(L.t._("Left click: draw tiles · Shift+drag: rectangle"));
+							lines.push(L.t._("Right click: erase (current scheme without map brush)"));
+					}
+
+				case IntGrid:
+					switch t {
+						case ET_Erase:
+							lines.push(L.t._("Left click/drag: erase IntGrid value · Shift+drag: rectangle erase"));
+						case ET_Sample:
+							lines.push(L.t._("Left click: sample IntGrid value"));
+						case ET_Fill:
+							lines.push(L.t._("Left click: fill connected IntGrid area once"));
+						default:
+							lines.push(L.t._("Left click: draw IntGrid value · Shift+drag: rectangle · Right click: erase"));
+					}
+
+				case Entities:
+					switch t {
+						case ET_Erase:
+							lines.push(L.t._("Left click: delete entity or point · Right click: delete entity or point"));
+						case ET_Sample:
+							lines.push(L.t._("Left click: pick entity definition"));
+						default:
+							lines.push(L.t._("Left click: place/select entity · Right click: delete entity or point"));
+					}
+
+				case AutoLayer:
+					lines.push(L.t._("Auto-layer is read-only."));
+			}
+		}
+
+		if( t==ET_Fill )
+			lines.push(L.t._("Left click: fill connected area once; dragging does not repeat"));
+
+		lines.push(L.t._("Alt+click: sample · Alt+Shift+drag: select · Ctrl+Alt+drag: copy · Middle mouse: pan"));
+		lines.push(L.t._("Esc: leave a temporary action or return from a non-default tool to Draw"));
+		return lines.join("\n");
+	}
+
+	function getToolTooltip(t:EditTool) : String {
+		var avail = toolAvailabilityFor(t);
+		var lines : Array<String> = [];
+
+		lines.push("**"+getToolLabel(t)+"**");
+		if( !avail.available )
+			lines.push(L.t._("Unavailable: ::reason::", { reason:avail.reason }));
+		else if( transientTool==t && selectedTool!=t )
+			lines.push(L.t._("Temporary shortcut action: returns to ::tool:: when released.", { tool:getToolLabel(selectedTool) }));
+
+		lines.push(getToolDescription(t));
+
+		if( avail.available && project!=null && curLayerDef!=null && !worldMode ) {
+			lines.push(L.t._("Layer: ::name:: (::type::)", {
+				name:curLayerDef.identifier,
+				type:Std.string(Lang.getLayerType(curLayerDef.type)),
+			}));
+
+			switch curLayerDef.type {
+				case Tiles:
+					if( Std.isOfType(curTool, tool.lt.TileTool) ) {
+						var tt : tool.lt.TileTool = cast curTool;
+						var sel = tt.getSelectedValue();
+						var td = curLayerInstance.getTilesetDef();
+						lines.push(L.t._("Brush: ::n:: tile(s) · ::mode:: · Flips X: ::fx:: Y: ::fy::", {
+							n:sel.ids.length,
+							mode:tt.isRandomMode() ? L.t._("Random") : L.t._("Stamp"),
+							fx:tt.flipX ? L.t._("ON") : L.t._("off"),
+							fy:tt.flipY ? L.t._("ON") : L.t._("off"),
+						}));
+						if( td!=null )
+							lines.push(L.t._("Tileset: ::name::", { name:td.identifier }));
+						lines.push(L.t._("Tile stacking: ::state::", { state:L.onOff(settings.v.tileStacking) }));
+						lines.push(L.t._("Combo map brush: not available (requires scheme B). Sample is single-cell only."));
+					}
+
+				case IntGrid:
+					if( Std.isOfType(curTool, tool.lt.IntGridTool) ) {
+						var it : tool.lt.IntGridTool = cast curTool;
+						var v = it.getSelectedValue();
+						if( v>0 && curLayerDef.hasIntGridValue(v) )
+							lines.push(L.t._("Brush: ::name:: (#::id::)", { name:curLayerDef.getIntGridValueDisplayName(v), id:v }));
+						else
+							lines.push(L.t._("Brush: no valid IntGrid value."));
+					}
+
+				case Entities:
+					if( Std.isOfType(curTool, tool.lt.EntityTool) ) {
+						var et : tool.lt.EntityTool = cast curTool;
+						lines.push( et.curEntityDef==null
+							? L.t._("Entity: none available.")
+							: L.t._("Entity: ::name::", { name:et.curEntityDef.identifier })
+						);
+					}
+
+				case AutoLayer:
+			}
+
+			if( selectionTool.any() )
+				lines.push( L.t._("Selection: ::n:: element(s)", { n:selectionTool.getElementsCount() }) );
+			if( selectionTool.hasEmptySpaceRect() )
+				lines.push( L.t._("Selection includes empty spaces: moving or copying may clear destination cells.") );
+		}
+
+		if( avail.available )
+			lines.push( getToolShortcuts(t) );
+
+		return lines.join("\n");
+	}
+
+	function getToolBadge(t:EditTool, isCurrent:Bool) : String {
+		if( isCurrent && gestureActive && gestureRectangle && (t==ET_Draw || t==ET_Erase || t==ET_Select) )
+			return "▭";
+
+		if( (t==ET_Move || t==ET_Copy) && selectionTool.hasEmptySpaceRect() )
+			return "!";
+
+		if( curLayerDef!=null && curLayerDef.type==Tiles && Std.isOfType(curTool, tool.lt.TileTool) ) {
+			var tt : tool.lt.TileTool = cast curTool;
+			if( t==ET_Draw || t==ET_Erase || t==ET_Fill ) {
+				var sel = tt.getSelectedValue();
+				if( tt.isRandomMode() )
+					return "R";
+				else if( sel!=null && sel.ids.length>1 )
+					return "▦";
+				else if( tt.flipX && tt.flipY )
+					return "XY";
+				else if( tt.flipX )
+					return "X";
+				else if( tt.flipY )
+					return "Y";
+			}
+			else if( t==ET_Sample )
+				return "1";
+		}
+
+		if( t==ET_Fill )
+			return "1";
+
+		return "";
+	}
+
+	function selectToolFromUI(t:EditTool) {
+		if( isLocked() )
+			return;
+
+		if( worldMode || isSpecialToolActive() || ui.ValuePicker.exists() ) {
+			N.quick(L.t._("Finish the current operation before changing tools."));
+			return;
+		}
+
+		if( gestureActive || resizeTool!=null && resizeTool.isRunning() )
+			return;
+
+		var avail = toolAvailabilityFor(t);
+		if( !avail.available ) {
+			N.error(avail.reason);
+			return;
+		}
+
+		if( selectedTool==t ) {
+			updateToolButtons();
+			return;
+		}
+
+		selectedTool = t;
+		transientTool = null;
+		transientSpecial = null;
+		ui.Tip.clear();
+		updateToolButtons();
+	}
+
+	function handleToolbarEscape() : Bool {
+		// Cancel an active selection drag first without committing it
+		if( selectionTool.isRunning() ) {
+			selectionTool.cancelGesture();
+			if( transientSpecial!=null || transientTool!=null )
+				resetTransientToolState();
+			updateToolButtons();
+			return true;
+		}
+
+		// Cancel a temporary shortcut/gesture first, keeping the persistent tool
+		if( transientSpecial!=null || transientTool!=null ) {
+			if( transientSpecial=="pick" && specialTool!=null )
+				clearSpecialTool();
+			resetTransientToolState();
+			updateToolButtons();
+			return true;
+		}
+
+		// Esc from any non-default persistent tool returns to Draw
+		if( selectedTool!=ET_Draw ) {
+			selectedTool = ET_Draw;
+			ui.Tip.clear();
+			updateToolButtons();
+			return true;
+		}
+
+		return false;
+	}
+
+	function bindToolButtons() {
+		jEditOptions.find("button.tool").each( function(_,el) {
+			var j = new J(el);
+
+			// Always rebind with a dedicated namespace so updateEditOptions() can refresh safely
+			j.off(".tool")
+				.on("click.tool", function(ev:js.jquery.Event) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					var t = getToolFromName(j.attr("data-tool"));
+					if( t!=null )
+						selectToolFromUI(t);
+				})
+				.on("keydown.tool", function(ev:js.jquery.Event) {
+					if( ev.keyCode==K.ENTER || ev.keyCode==K.SPACE ) {
+						ev.preventDefault();
+						ev.stopPropagation();
+						var t = getToolFromName(j.attr("data-tool"));
+						if( t!=null )
+							selectToolFromUI(t);
+					}
+				})
+				.on("keyup.tool", function(ev:js.jquery.Event) {
+					if( ev.keyCode==K.SPACE ) {
+						ev.preventDefault();
+						ev.stopPropagation();
+					}
+				});
+
+			ui.Tip.attachDynamic(j, function() {
+				if( gestureActive )
+					return null;
+				var t = getToolFromName(j.attr("data-tool"));
+				return t==null ? null : getToolTooltip(t);
+			});
+		});
+	}
+
+	public function updateToolButtons() {
+		var jButtons = jEditOptions.find("button.tool");
+		if( jButtons.length==0 )
+			return;
+
+		jButtons.each( function(_,el) {
+			var j = new J(el);
+			var t = getToolFromName(j.attr("data-tool"));
+			if( t==null )
+				return;
+
+			var avail = toolAvailabilityFor(t);
+			var isSelected = selectedTool==t;
+			var isCurrent = avail.available && transientSpecial==null && currentAction==t;
+			var isTemporary = avail.available && transientTool!=null && transientTool==t && selectedTool!=t;
+			var isOverride = transientSpecial!=null && isSelected;
+
+			j.toggleClass("selected", isSelected);
+			j.toggleClass("hot", isCurrent);
+			j.toggleClass("temporary", isTemporary);
+			j.toggleClass("tempOverride", isOverride);
+			j.toggleClass("disabled", !avail.available);
+			j.attr("aria-pressed", isSelected ? "true" : "false");
+			j.attr("aria-disabled", avail.available ? "false" : "true");
+			j.attr("data-temp-symbol",
+				transientSpecial=="pan" ? "✥" :
+				transientSpecial=="zoom" ? "＋" :
+				transientSpecial=="resize" ? "◢" :
+				transientSpecial=="pick" ? "◎" :
+				transientSpecial=="blocked" ? "!" : ""
+			);
+
+			j.find(".badge").text( getToolBadge(t, isCurrent) );
+		});
+	}
+
 	function updateEditOptions() {
 		ui.Tip.clear();
 
-		// Init
+		// Clean option states & handlers only: toolbar buttons are handled separately below
 		jEditOptions
-			.off()
-			.find("*")
+			.find("ul.editing li")
 				.removeClass("active unsupported")
-				.off();
+				.off(".option");
 
-		// Update all
+		// Update all options (Visuals + independent Editing toggles)
 		applyEditOption( jEditOptions.find("li.zen"), ()->settings.v.zenMode, (v)->{
 			setZenMode(v);
 			setZenModeReveal(true);
@@ -1611,7 +2247,12 @@ class Editor extends Page {
 			(v)->setTileEnumOverlays(v),
 			()->curLayerDef!=null && curLayerDef.type==Tiles
 		);
-		JsTools.parseComponents(jEditOptions);
+
+		// Re-bind toolbar tools AFTER option cleanup so buttons stay responsive after any refresh
+		bindToolButtons();
+		updateToolButtons();
+
+		JsTools.parseComponents( jEditOptions.find("ul.visuals, ul.editing") );
 	}
 
 	inline function applyEditOption( jOpt:js.jquery.JQuery, getter:()->Bool, setter:Bool->Void, ?isSupported:Void->Bool ) {
@@ -2309,6 +2950,9 @@ class Editor extends Page {
 				if( !active && curWorldDepth!=curLevel.worldDepth )
 					selectWorldDepth(curLevel.worldDepth);
 				updateWorldDepthsUI();
+				if( !active )
+					validateSelectedTool();
+				updateToolButtons();
 
 			case WorldDepthSelected(worldDepth):
 				updateWorldDepthsUI();
@@ -2355,6 +2999,7 @@ class Editor extends Page {
 				updateTool();
 
 			case ToolValueSelected:
+				updateToolButtons();
 
 			case GridChanged(active):
 
@@ -2371,6 +3016,8 @@ class Editor extends Page {
 			case LayerInstanceVisiblityChanged(li):
 				selectionTool.clear();
 				updateLayerVisibilities();
+				validateSelectedTool();
+				updateEditOptions();
 
 			case FieldDefAdded(_), FieldDefRemoved(_):
 				project.tidy();
@@ -2379,7 +3026,9 @@ class Editor extends Page {
 			case LayerDefConverted:
 				updateLayerList();
 				resetTools();
+				validateSelectedTool();
 				updateTool();
+				updateEditOptions();
 
 			case LayerDefAdded:
 				checkAutoLayersCache( (_)->{} );
@@ -2415,7 +3064,10 @@ class Editor extends Page {
 				updateGuide();
 				Tool.clearSelectionMemory();
 				clearSpecialTool();
+				resetTransientToolState();
+				validateSelectedTool();
 				updateTool();
+				updateEditOptions();
 
 			case LevelSettingsChanged(l):
 				updateGuide();
@@ -2436,7 +3088,10 @@ class Editor extends Page {
 				updateGuide();
 				clearSpecialTool();
 				selectionTool.clear();
+				resetTransientToolState();
+				validateSelectedTool();
 				updateTool();
+				updateEditOptions();
 				if( !levelTimelines.exists(l.uid) )
 					levelTimelines.set(l.uid, new LevelTimeline(l.uid, l._world.iid, true) );
 				selectWorldDepth(l.worldDepth);
@@ -2445,10 +3100,13 @@ class Editor extends Page {
 			case LayerInstancesRestoredFromHistory(_), LevelRestoredFromHistory(_):
 				selectionTool.clear();
 				clearSpecialTool();
+				resetTransientToolState();
+				validateSelectedTool();
 				updateAppBg();
 				updateLayerList();
 				updateGuide();
 				updateTool();
+				updateEditOptions();
 				project.tidyFields();
 				project.resetQuickLevelAccesses();
 

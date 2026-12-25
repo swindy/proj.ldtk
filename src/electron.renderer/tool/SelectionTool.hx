@@ -6,6 +6,7 @@ class SelectionTool extends Tool<Int> {
 	var movePreview : h2d.Graphics;
 	var isCopy = false;
 	var group : GenericLevelElementGroup;
+	public var pendingGesture : Null<SelectionGesture> = null;
 
 	public function new() {
 		super();
@@ -148,6 +149,8 @@ class SelectionTool extends Tool<Int> {
 
 			editor.curTool.onValuePicking();
 		}
+
+		editor.updateToolButtons();
 	}
 
 	override function customCursor(ev:hxd.Event, m:Coords) {
@@ -221,24 +224,34 @@ class SelectionTool extends Tool<Int> {
 	}
 
 	override function startUsing(ev:hxd.Event, m:Coords, ?extraParam:String) {
-		isCopy = App.ME.isCtrlCmdDown() && App.ME.isAltDown();
+		var gesture = pendingGesture;
+		pendingGesture = null;
+
+		isCopy = gesture==SG_CopyTarget || App.ME.isCtrlCmdDown() && App.ME.isAltDown();
 		moveStarted = false;
 		startedOverSelecton = false;
 		editor.clearSpecialTool();
 		movePreview.clear();
 
+		if( gesture==SG_BoxSelect )
+			forcedRectangle = true;
+
 		super.startUsing(ev,m, extraParam);
 
-		if( ev.button==0 && extraParam!="noDefaultSelection" ) {
-			if( group.isOveringSelection(m) ) {
-				startedOverSelecton = true;
-				// Move existing selection
-				if( group.hasIncompatibleGridSizes() ) {
-					new ui.modal.dialog.Message(L.t._("This selection can't be moved around because it contains elements using different grid sizes."));
-					stopUsing(m);
-				}
-				ev.cancel = true;
-			}
+		if( ev.button!=0 || extraParam=="noDefaultSelection" )
+			return;
+
+		if( gesture==SG_MoveTarget || gesture==SG_CopyTarget ) {
+			if( !startDraggingTarget(m, ev) )
+				cancelUsing();
+		}
+		else if( gesture==SG_BoxSelect ) {
+			if( group.isOveringSelection(m) )
+				startMovingExistingSelection(m, ev);
+		}
+		else {
+			if( group.isOveringSelection(m) )
+				startMovingExistingSelection(m, ev);
 			else {
 				// Start a new selection
 				if( !rectangle ) {
@@ -255,12 +268,62 @@ class SelectionTool extends Tool<Int> {
 		}
 	}
 
+	function startMovingExistingSelection(m:Coords, ev:hxd.Event) {
+		startedOverSelecton = true;
+		// Move existing selection
+		if( group.hasIncompatibleGridSizes() ) {
+			new ui.modal.dialog.Message(L.t._("This selection can't be moved around because it contains elements using different grid sizes."));
+			stopUsing(m);
+		}
+		ev.cancel = true;
+	}
+
+	function startDraggingTarget(m:Coords, ev:hxd.Event) : Bool {
+		if( !group.isOveringSelection(m) ) {
+			var ge = editor.getGenericLevelElementAt(m, settings.v.singleLayerMode);
+			if( ge==null ) {
+				Editor.ME.notifyNoSelectionTarget(isCopy);
+				return false;
+			}
+
+			tool.lt.EntityTool.cancelRefChaining();
+			select([ ge ]);
+			if( !group.isOveringSelection(m) ) {
+				Editor.ME.notifyNoSelectionTarget(isCopy);
+				return false;
+			}
+		}
+
+		if( group.hasSelectionRects() )
+			N.warning( L.t._("Selection contains empty spaces: moving or copying may clear destination cells.") );
+
+		startMovingExistingSelection(m, ev);
+		return true;
+	}
+
+	public function cancelGesture() {
+		cancelUsing();
+		movePreview.clear();
+		moveStarted = false;
+		startedOverSelecton = false;
+		group.onMoveEnd();
+	}
+
+	public function hasEmptySpaceRect() : Bool {
+		return group.hasSelectionRects();
+	}
+
+	public function getElementsCount() : Int {
+		return group.selectedElementsCount();
+	}
+
 	public inline function get() return getSelectedValue();
 	public function clear() {
 		if( !isEmpty() ) {
 			group.clear();
 			ui.EntityInstanceEditor.closeExisting();
 			editor.clearResizeTool();
+			editor.updateToolButtons();
 		}
 	}
 

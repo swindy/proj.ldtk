@@ -13,6 +13,10 @@ class PanView extends Tool<Int> {
 		return panning || zooming;
 	}
 
+	public function isZooming():Bool {
+		return zooming;
+	}
+
 	override function startUsing(ev:hxd.Event, m:Coords, ?extraParam:String) {
 		super.startUsing(ev,m,extraParam);
 
