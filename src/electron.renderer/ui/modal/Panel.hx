@@ -14,6 +14,8 @@ class Panel extends ui.Modal {
 		editor.selectionTool.clear();
 
 		var mainPanel = new J("#mainPanel");
+		var jBar = mainPanel.find("#mainBar");
+		var barWid = jBar.length>0 ? jBar.outerWidth() : 0;
 
 		jModalAndMask.addClass("panel");
 		anchor = MA_Free;
@@ -24,9 +26,9 @@ class Panel extends ui.Modal {
 		jPanelMask = new J("<div/>");
 		jPanelMask.addClass("panelMask");
 		jPanelMask.prependTo( App.ME.jPage );
-		jPanelMask.offset({ top:mainPanel.find("#layers").offset().top, left:0 });
-		jPanelMask.width(mainPanel.outerWidth());
-		jPanelMask.height( mainPanel.outerHeight() - jPanelMask.offset().top );
+		jPanelMask.offset({ top:0, left:barWid });
+		jPanelMask.width( Math.max(0, mainPanel.outerWidth() - barWid) );
+		jPanelMask.height( mainPanel.outerHeight() );
 		jPanelMask.click( function(_) close() );
 
 		dn.Process.resizeAll();
@@ -65,12 +67,17 @@ class Panel extends ui.Modal {
 	override function onResize() {
 		super.onResize();
 		var jBar = editor.jMainPanel.find("#mainBar");
-		var y = settings.v.zenMode ? 0 : jBar.offset().top + jBar.outerHeight() - 6;
+		var barWid = settings.v.zenMode || jBar.length==0 ? 0 : jBar.outerWidth();
 		jWrapper.css({
-			top: y+"px",
-			left: "0px",
-			height: 'calc( 100vh - ${y}px )',
+			top: "0px",
+			left: barWid+"px",
+			height: "100vh",
 		});
+		if( jPanelMask!=null ) {
+			jPanelMask.offset({ top:0, left:barWid });
+			jPanelMask.width( Math.max(0, editor.jMainPanel.outerWidth() - barWid) );
+			jPanelMask.height( editor.jMainPanel.outerHeight() );
+		}
 	}
 
 	function insertCloseButton() {

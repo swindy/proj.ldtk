@@ -80,6 +80,8 @@ class LevelRender extends dn.Process {
 			case WorldMode(active):
 				if( active ) {
 					// Remove hidden render
+					flushAsyncTmpRender();
+					clearTemp();
 					for(l in layerRenders)
 						l.dispose();
 					layerRenders = new Map();
@@ -92,6 +94,7 @@ class LevelRender extends dn.Process {
 				else {
 					// Resume
 					root.visible = true;
+					clearTemp();
 					invalidateAll();
 					resume();
 				}
@@ -140,6 +143,7 @@ class LevelRender extends dn.Process {
 
 			case LevelSelected(l):
 				flushAsyncTmpRender();
+				clearTemp();
 				invalidateAll();
 
 			case LevelResized(l):

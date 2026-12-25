@@ -19,6 +19,7 @@ $helpDarker: #273f2f;
 $editingOptionsY: 46px;
 $mainPanelNormalWid: 300px;
 $mainPanelCompactWid: 80px;
+$activityBarWid: 48px;
 $backupBg: #6594ff;
 $tagMed: #a17250;
 $tagLight: #c5926d;
@@ -4924,44 +4925,475 @@ canvas#webgl {
 
 		display: grid;
 		overflow: hidden;
+		grid-template-columns: $activityBarWid 1fr;
 		grid-template-rows: repeat(4, min-content) auto;
-		// grid-template-rows: min-content 250px min-content min-content auto;
 		background: $bgDark;
 		box-sizing: border-box;
 		border-right: 2px solid black;
 
-		#mainbar {
-			overflow: hidden; // for title
+		>#mainBar {
+			grid-column: 1;
+			grid-row: 1 / -1;
+			z-index: 1;
+
+			display: flex;
+			flex-direction: column;
+			width: $activityBarWid;
+			min-height: 100%;
+			box-sizing: border-box;
+			overflow: hidden;
+			background-color: darken($bgDark, 4%);
+			border-right: 1px solid $bgMed;
 
 			.buttons {
+				display: flex;
+				flex-direction: column;
+				flex-wrap: nowrap;
+				gap: 2px;
 				margin: 0;
-				border-top-left-radius: 0;
-				border-top-right-radius: 0;
-				border-bottom-left-radius: 0;
-				margin-bottom: 4px;
+				padding: 4px 0;
+				border-radius: 0;
+				overflow: visible;
+
+				&.bottom {
+					margin-top: auto;
+					padding-bottom: 6px;
+					border-top: 1px solid $bgMed;
+				}
 
 				button {
+					position: relative;
+					flex: 0 0 auto;
+					width: 100%;
+					height: 44px;
 					margin: 0;
 					padding: 0;
-					padding-top: 8px;
-					padding-bottom: 8px;
+					display: flex;
+					align-items: center;
+					justify-content: center;
+					box-sizing: border-box;
+					background-color: transparent;
+					box-shadow: none;
+					border: none;
+					border-radius: 0;
+					text-shadow: none;
+					text-transform: none;
+					opacity: 0.6;
+					transition: opacity 0.1s, background-color 0.1s;
+
+					&:hover {
+						opacity: 1;
+						background-color: $bgMed;
+					}
+
+					&.active {
+						opacity: 1;
+						background-color: $bgMed !important;
+						border-color: transparent !important;
+						box-shadow: none;
+
+						&:before {
+							content: "";
+							position: absolute;
+							left: 0;
+							top: 6px;
+							bottom: 6px;
+							width: 2px;
+							background-color: $orange;
+						}
+					}
 
 					.icon {
-						width: 1.5em;
-						height: 1.5em;
+						width: 24px;
+						height: 24px;
+						background-size: contain;
+						background-position: center;
+						background-repeat: no-repeat;
 					}
 				}
 
 				&.faded button:not(.active) {
-					opacity: 0.5;
-					box-shadow: 0px -6px 0px transparentize($color: black, $amount: 0.6) inset;
+					opacity: 0.3;
 				}
 			}
+		}
+
+		>#levelBrowser,
+		>#layers,
+		>#guide,
+		>.optionsWrapper,
+		>#mainPaletteWrapper {
+			grid-column: 2;
 		}
 
 
 		ul.niceList {
 			min-height: auto;
+		}
+
+		#levelBrowser {
+			position: relative;
+			display: flex;
+			flex-direction: column;
+			height: 240px;
+			min-height: 32px;
+			margin: 0;
+			background: $bgDark;
+			border-top: 1px solid $bgMed;
+			border-bottom: 1px solid $bgMed;
+			box-sizing: border-box;
+			overflow: hidden;
+
+			&.collapsed {
+				height: auto !important;
+				min-height: 0;
+
+				.levelBrowserBody {
+					display: none;
+				}
+
+				.resizer {
+					display: none;
+				}
+			}
+
+			.levelBrowserHeader {
+				display: flex;
+				flex-direction: column;
+				flex: 1 1 auto;
+				min-height: 0;
+				overflow: hidden;
+			}
+
+			>.levelBrowserHeader>.title {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				padding: 6px 8px 4px 8px;
+				cursor: pointer;
+				font-family: Roboto;
+				font-size: 10pt;
+				color: $almostWhite;
+				user-select: none;
+
+				.icon.collapse {
+					display: inline-block;
+					width: 10px;
+					height: 10px;
+					border-right: 2px solid $bgLighter;
+					border-bottom: 2px solid $bgLighter;
+					transform: rotate(45deg) translateY(-2px);
+					transition: transform 0.1s;
+				}
+
+				.count {
+					margin-left: auto;
+					color: $bgLighter;
+					font-size: 9pt;
+				}
+
+				.manageGroups {
+					margin-left: 4px;
+					padding: 1px 4px;
+					border: 1px solid $bgLight;
+					border-radius: 2px;
+					color: $bgLighter;
+					font-size: 8pt;
+					font-family: Arial, Helvetica, sans-serif;
+					cursor: pointer;
+
+					&:hover {
+						color: white;
+						border-color: $orange;
+					}
+				}
+			}
+
+			&.collapsed>.levelBrowserHeader>.title .icon.collapse {
+				transform: rotate(-45deg);
+			}
+
+			.levelBrowserBody {
+				display: flex;
+				flex-direction: column;
+				flex: 1 1 auto;
+				min-height: 0;
+				padding: 0 6px 6px 6px;
+				gap: 4px;
+
+				.searchWrapper {
+					position: relative;
+					display: flex;
+					align-items: center;
+					flex: 0 0 auto;
+
+					input.search {
+						width: 100%;
+						box-sizing: border-box;
+						padding: 4px 22px 4px 8px;
+						background: $bgMed;
+						border: 1px solid $bgLight;
+						border-radius: 3px;
+						color: white;
+						font-size: 9pt;
+						outline: none;
+
+						&:focus {
+							border-color: $orange;
+						}
+					}
+
+					.clear {
+						position: absolute;
+						right: 6px;
+						cursor: pointer;
+						color: $almostWhite;
+						font-size: 12pt;
+						line-height: 1;
+						opacity: 0.7;
+
+						&:hover {
+							opacity: 1;
+							color: white;
+						}
+					}
+				}
+
+				.worldSelect {
+					flex: 0 0 auto;
+					width: 100%;
+					box-sizing: border-box;
+					padding: 3px 4px;
+					background: $bgDark;
+					border: 1px solid $bgLight;
+					border-radius: 3px;
+					color: $almostWhite;
+					font-size: 9pt;
+					outline: none;
+
+					&:focus {
+						border-color: $orange;
+					}
+				}
+
+				.filterRow {
+					flex: 0 0 auto;
+
+					.filterSelect {
+						width: 100%;
+						box-sizing: border-box;
+						padding: 2px 4px;
+						background: $bgDark;
+						border: 1px solid $bgMed;
+						border-radius: 3px;
+						color: $almostWhite;
+						font-size: 8pt;
+						outline: none;
+
+						&:focus {
+							border-color: $orange;
+						}
+					}
+				}
+
+				.levelListWrapper {
+					position: relative;
+					flex: 1 1 auto;
+					min-height: 0;
+					overflow-x: hidden;
+					overflow-y: auto;
+					background: $bgDark;
+					border: 1px solid $bgMed;
+					border-radius: 3px;
+					outline: none;
+
+					&:focus {
+						border-color: $orange;
+					}
+
+					.levelListSpacer {
+						width: 1px;
+					}
+
+					ul.levelList {
+						position: absolute;
+						top: 0;
+						left: 0;
+						right: 0;
+
+						li.levelRow {
+							position: absolute;
+							left: 0;
+							right: 0;
+							height: 26px;
+							display: flex;
+							align-items: center;
+							gap: 6px;
+							box-sizing: border-box;
+							padding-right: 6px;
+							cursor: pointer;
+							color: $almostWhite;
+							font-size: 9pt;
+							white-space: nowrap;
+
+							.marker {
+								flex: 0 0 4px;
+								width: 4px;
+								height: 100%;
+								background: transparent;
+							}
+
+							.color {
+								flex: 0 0 10px;
+								width: 10px;
+								height: 10px;
+								box-sizing: border-box;
+								border: 1px solid black;
+								border-radius: 2px;
+							}
+
+							.name {
+								flex: 1 1 auto;
+								overflow: hidden;
+								text-overflow: ellipsis;
+							}
+
+							.fav {
+								flex: 0 0 auto;
+								display: none;
+								color: $orange;
+								font-size: 9pt;
+								line-height: 1;
+							}
+
+							&.favorite .fav {
+								display: inline-block;
+							}
+
+							.indicator {
+								flex: 0 0 6px;
+								width: 6px;
+								height: 6px;
+								border-radius: 50%;
+								background: $orange;
+								opacity: 0;
+							}
+
+							&:hover {
+								background: $bgMed;
+							}
+
+							&.active {
+								background: $bgLight;
+								color: black;
+
+								.marker {
+									background: $orange;
+								}
+
+								.fav {
+									color: black;
+								}
+
+								.indicator {
+									opacity: 1;
+								}
+							}
+						}
+					}
+
+					.empty {
+						display: none;
+						position: absolute;
+						top: 0;
+						left: 0;
+						right: 0;
+						padding: 8px 6px;
+						text-align: center;
+						color: $bgLighter;
+						font-size: 9pt;
+
+						a {
+							color: $orange;
+							cursor: pointer;
+							text-decoration: none;
+
+							&:hover {
+								text-decoration: underline;
+							}
+						}
+					}
+				}
+
+				.levelBrowserActions {
+					flex: 0 0 auto;
+					display: flex;
+					gap: 3px;
+
+					button {
+						flex: 1 1 0;
+						margin: 0;
+						padding: 3px 2px;
+						font-size: 8pt;
+						line-height: 1.2;
+						border-radius: 2px;
+						box-shadow: none;
+						text-shadow: none;
+						text-transform: none;
+						background-color: $bgLight;
+
+						&.create {
+							background-color: $helpMed;
+
+							&:hover {
+								background-color: $help;
+							}
+						}
+
+						&.delete {
+							background-color: $darkRed;
+
+							&:hover {
+								background-color: $red;
+							}
+						}
+
+						&:hover {
+							background-color: $bgLighter;
+						}
+
+						&:disabled {
+							opacity: 0.35;
+							cursor: not-allowed;
+							background-color: $bgMed;
+							color: $bgLighter;
+						}
+					}
+				}
+			}
+
+			>.resizer {
+				flex: 0 0 auto;
+				position: relative;
+				height: 6px;
+				cursor: ns-resize;
+				background: $bgDark;
+
+				&:hover {
+					background: $bgMed;
+				}
+
+				&:after {
+					content: "↕";
+					position: absolute;
+					left: 50%;
+					top: 50%;
+					transform: translate(-50%, -50%);
+					color: $bgLighter;
+					font-size: 7pt;
+					line-height: 1;
+				}
+			}
 		}
 
 		ul#layers {

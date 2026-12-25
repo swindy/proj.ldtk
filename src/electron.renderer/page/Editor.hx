@@ -53,6 +53,7 @@ class Editor extends Page {
 	public var rulers : display.Rulers;
 	var bg : h2d.Bitmap;
 	public var cursor : ui.Cursor;
+	public var levelBrowser : ui.LevelBrowser;
 	public var gifMode = false;
 	var zenModeRevealed = false;
 
@@ -107,7 +108,19 @@ class Editor extends Page {
 
 		settings.v.showDetails = true;
 
-		selectProject(p);
+		levelBrowser = new ui.LevelBrowser();
+
+		// Restore the last valid level of this project directly, without rendering an intermediate level.
+		var preferredLevel : Null<data.Level> = null;
+		if( loadLevelIndex==null && settings.v.lastProject!=null ) {
+			if( dn.FilePath.convertToSlashes(settings.v.lastProject.filePath).toLowerCase()==p.filePath.full.toLowerCase() ) {
+				var l = p.getLevelAnywhere( settings.v.lastProject.levelUid );
+				if( l!=null )
+					preferredLevel = l;
+			}
+		}
+
+		selectProject(p, preferredLevel);
 
 		// Suggest backups
 		if( project.recommendsBackup() && !project.hasFlag(IgnoreBackupSuggest) ) {
@@ -137,24 +150,6 @@ class Editor extends Page {
 
 		if( loadLevelIndex!=null ) {
 			// TODO restore world and level on opening (this arg is only useful when starting LDtk from explorer)
-
-			// Auto-load provided level index
-			// if( loadLevelIndex>=0 && loadLevelIndex<project.levels.length ) {
-			// 	selectLevel( project.levels[loadLevelIndex] );
-			// 	camera.fit(true);
-			// }
-			// else
-			// 	N.error('Invalid level index $loadLevelIndex');
-		}
-		else if( settings.v.lastProject!=null ) {
-			// Auto load last level UID
-			var l = project.getLevelAnywhere( settings.v.lastProject.levelUid );
-			if( l!=null ) {
-				selectWorld(l._world);
-				selectLevel(l);
-				setWorldMode(false);
-				camera.fit(true);
-			}
 		}
 
 		saveLastProjectInfos();
@@ -279,7 +274,10 @@ class Editor extends Page {
 			setPermanentNotification("tutorialDesc");
 	}
 
-	public function selectProject(p:data.Project) {
+	public function selectProject(p:data.Project, ?preferredLevel:data.Level) {
+		if( project!=null && project!=p && project.iid!=p.iid )
+			camera.clearLevelViews();
+
 		watcher.clearAllWatches();
 		ui.modal.Dialog.closeAll();
 
@@ -319,8 +317,17 @@ class Editor extends Page {
 		}
 
 
-		curWorldIid = project.worlds[0].iid;
-		curLevelId = project.worlds[0].levels[0].uid;
+		var targetLevel : Null<data.Level> = null;
+		if( preferredLevel!=null && p.getLevelAnywhere(preferredLevel.uid)!=null )
+			targetLevel = preferredLevel;
+		else if( p.worlds.length>0 && p.worlds[0].levels.length>0 )
+			targetLevel = p.worlds[0].levels[0];
+
+		curWorldIid = targetLevel!=null ? targetLevel._world.iid : project.worlds[0].iid;
+		if( targetLevel!=null ) {
+			curLevelId = targetLevel.uid;
+			curWorldDepth = targetLevel.worldDepth;
+		}
 		curLayerDefUid = -1;
 
 		// Pick 1st layer in current level
@@ -556,6 +563,11 @@ class Editor extends Page {
 				var idx = k==48 ? 9 : k-49;
 				if( idx < curLevel.layerInstances.length )
 					selectLayerInstance( curLevel.layerInstances[idx] );
+
+			// Rename current level (F2)
+			case K.F2 if( !hasInputFocus() && !worldMode && curLevel!=null ):
+				if( levelBrowser!=null )
+					levelBrowser.renameLevel(curLevel);
 
 			// Select layers (F1-F10)
 			case k if( k>=K.F1 && k<=K.F10 && !hasInputFocus() ):
@@ -1317,14 +1329,8 @@ class Editor extends Page {
 
 		App.ME.requestCpu();
 
-		// Auto world mode on zoom out
-		if( settings.v.autoWorldModeSwitch!=Never && !worldMode && delta<0 ) {
-			var wr = camera.getLevelWidthRatio(curLevel);
-			var hr = camera.getLevelHeightRatio(curLevel);
-			// if( wr<=0.3 && hr<=0.3 || wr<=0.22 || hr<=0.22 || camera.adjustedZoom<=camera.getMinZoom() )
-			if( camera.adjustedZoom<=camera.getMinZoom() )
-				setWorldMode(true, true);
-		}
+		// Zooming out always stays in single-level edit mode: world view is only entered manually
+		// (World button, ~ shortcut, or temporary level spot picking).
 
 		// Auto level mode on zoom in
 		if( settings.v.autoWorldModeSwitch==ZoomInAndOut && worldMode && delta>0 ) {
@@ -1349,7 +1355,10 @@ class Editor extends Page {
 	}
 
 
-	public function selectWorld(w:data.World, showUp=true) {
+	public function selectWorld(w:data.World, showUp=true, ?targetLevel:data.Level, fitView=false) {
+		if( w==null )
+			return;
+
 		if( worldMode )
 			setWorldMode(false);
 
@@ -1357,7 +1366,17 @@ class Editor extends Page {
 		invalidateCachedLevelErrors();
 
 		ge.emit( WorldSelected(w) );
-		selectLevel(w.levels[0]);
+
+		var target : data.Level =
+			if( targetLevel!=null && targetLevel._world==w )
+				targetLevel;
+			else if( w.levels.length>0 )
+				w.levels[0];
+			else
+				null;
+
+		if( target!=null )
+			selectLevel(target, !showUp && fitView);
 
 		if( showUp ) {
 			N.quick("World: "+w.identifier);
@@ -1370,22 +1389,63 @@ class Editor extends Page {
 
 
 	public function selectLevel(l:data.Level, fitView=false) {
-		if( curTool.isRunning() )
-			curTool.stopUsing(getMouse());
+		if( l==null || project==null )
+			return;
 
-		if( l._world!=curWorld )
-			selectWorld(l._world);
+		// Selecting the current level is a no-op: keep the current camera view.
+		if( l.uid==curLevelId && l._world==curWorld ) {
+			if( fitView ) {
+				if( worldMode )
+					setWorldMode(false);
+				camera.fit();
+			}
+			return;
+		}
+
+		// End any active tool and clear temporary visuals/selection before switching.
+		if( curTool!=null && curTool.isRunning() )
+			curTool.stopUsing(getMouse());
+		if( specialTool!=null && specialTool.isRunning() )
+			specialTool.stopUsing(getMouse());
+		if( resizeTool!=null && resizeTool.isRunning() )
+			resizeTool.stopUsing(getMouse());
+		if( selectionTool!=null && selectionTool.isRunning() )
+			selectionTool.stopUsing(getMouse());
+		if( selectionTool!=null )
+			selectionTool.clear();
+		clearResizeTool();
+		clearSpecialTool();
+		levelRender.clearTemp();
+
+		// Remember the current level view before leaving it (per project IID + level UID).
+		if( !worldMode && curLevel!=null )
+			camera.saveLevelView(project, curLevel);
+
+		// Cross-world: switch the world context directly, without entering world view
+		// or rendering an intermediate first level.
+		if( l._world!=curWorld ) {
+			if( worldMode )
+				setWorldMode(false);
+			curWorldIid = l._world.iid;
+			invalidateCachedLevelErrors();
+			ge.emit( WorldSelected(l._world) );
+		}
 
 		if( curLevel!=null )
 			worldRender.invalidateLevelRender(curLevel);
 
 		curLevelId = l.uid;
+		var restoredView = false;
+		if( fitView ) {
+			if( worldMode )
+				setWorldMode(false);
+			restoredView = camera.restoreLevelView(project, l);
+		}
 		ge.emit( LevelSelected(l) );
 		ge.emit( ViewportChanged(true) );
 		saveLastProjectInfos();
 
-		if( fitView ) {
-			setWorldMode(false);
+		if( fitView && !restoredView ) {
 			camera.fit();
 		}
 
@@ -1479,7 +1539,7 @@ class Editor extends Page {
 			jWorld.appendTo(jList);
 			jWorld.text(w.getShortName());
 			jWorld.click(_->{
-				selectWorld(w);
+				selectWorld(w, worldMode);
 			});
 			if( w==curWorld )
 				jWorld.addClass("active");
@@ -2877,6 +2937,14 @@ class Editor extends Page {
 		super.onDispose();
 
 		watcher = null;
+
+		if( levelBrowser!=null ) {
+			levelBrowser.dispose();
+			levelBrowser = null;
+		}
+
+		if( camera!=null )
+			camera.clearLevelViews();
 
 		cursor.dispose();
 

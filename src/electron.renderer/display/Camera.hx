@@ -1,5 +1,11 @@
 package display;
 
+typedef LevelViewMemory = {
+	var worldX : Float;
+	var worldY : Float;
+	var zoom : Float;
+}
+
 class Camera extends dn.Process {
 	static var MIN_WORLD_ZOOM = 0.03;
 	static var DEFAULT_MIN_LEVEL_ZOOM = MIN_WORLD_ZOOM;
@@ -73,6 +79,9 @@ class Camera extends dn.Process {
 	var targetWorldY: Null<Float>;
 	var targetZoom: Null<Float>;
 
+	/** In-memory camera state per project IID + level UID. Cleared when the project is closed. **/
+	var levelViews : Map<String, LevelViewMemory> = new Map();
+
 	@:allow(tool.PanView)
 	var kdx = 0.;
 
@@ -96,10 +105,51 @@ class Camera extends dn.Process {
 	override function onDispose() {
 		super.onDispose();
 		editor.ge.removeListener(onGlobalEvent);
+		clearLevelViews();
+	}
+
+
+	inline function getLevelViewKey(project:data.Project, l:data.Level) : String {
+		return project.iid + "#" + l.uid;
+	}
+
+	public function saveLevelView(project:data.Project, l:data.Level) {
+		if( project==null || l==null )
+			return;
+		levelViews.set( getLevelViewKey(project, l), {
+			worldX: worldX,
+			worldY: worldY,
+			zoom: rawZoom,
+		});
+	}
+
+	public function restoreLevelView(project:data.Project, l:data.Level) : Bool {
+		if( project==null || l==null )
+			return false;
+
+		var key = getLevelViewKey(project, l);
+		if( !levelViews.exists(key) )
+			return false;
+
+		var v = levelViews.get(key);
+		cancelAllAutoMovements();
+		worldX = v.worldX;
+		worldY = v.worldY;
+		rawZoom = M.fclamp( v.zoom, getMinZoom(), MAX_ZOOM );
+		return true;
+	}
+
+	public function clearLevelViews() {
+		levelViews = new Map();
 	}
 
 
 	public function onWorldModeChange(worldMode:Bool, usedMouseWheel:Bool) {
+		if( worldMode ) {
+			// Remember the current level view before switching to the world view.
+			saveLevelView(editor.project, editor.curLevel);
+		}
+
 		if( !usedMouseWheel )
 			if( worldMode ) {
 				targetZoom = snapZoomValue( M.fmax(0.3, getFitZoom()*0.8) );
@@ -107,6 +157,8 @@ class Camera extends dn.Process {
 				if( curWorld.levels.length<=1 )
 					targetZoom*=0.5;
 			}
+			else if( restoreLevelView(editor.project, editor.curLevel) )
+				editor.ge.emit( ViewportChanged(true) );
 			else
 				fit();
 	}

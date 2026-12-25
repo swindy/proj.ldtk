@@ -9,7 +9,7 @@
 <div id="zenModeRevealer"></div>
 <div id="mainPanel">
 	<div id="mainBar">
-		<div class="buttons panels">
+		<div class="buttons panels top">
 			<button class="editProject brown" title="Project settings" keys="P"><div class="icon project"></div></button>
 			<button class="world blue" title="World view" keys="~"><div class="icon world"></div></button>
 			<button class="editLevelInstance blue" title="Current level settings" keys="C"><div class="icon level"></div></button>
@@ -17,10 +17,44 @@
 			<button class="editEntities" title="Entities" keys="E"><div class="icon entity"></div></button>
 			<button class="editEnums" title="Enums" keys="U"><div class="icon enum"></div></button>
 			<button class="editTilesets" title="Tilesets" keys="T"><div class="icon tile"></div></button>
+		</div>
+		<div class="buttons panels bottom">
 			<button class="showHelp help" title="Help and shortcuts" keys="H"><div class="icon help"></div></button>
 			<button class="settings gray" title="App settings" keys="F12"><div class="icon settings"></div></button>
 			<button class="close gray dark" title="Close project" keys="CTRL+W"><div class="icon exit"></div></button>
 		</div>
+	</div>
+
+	<div id="levelBrowser">
+		<div class="levelBrowserHeader">
+			<div class="title">
+				<span class="icon collapse"></span>
+				<span class="label">Levels</span>
+				<span class="count"></span>
+				<span class="manageGroups" title="管理关卡分组">分组</span>
+			</div>
+			<div class="levelBrowserBody">
+				<div class="searchWrapper">
+					<input type="text" class="search" placeholder="搜索名称或 UID"/>
+					<span class="clear" title="清空搜索">×</span>
+				</div>
+				<select class="worldSelect"></select>
+				<div class="filterRow">
+					<select class="filterSelect"></select>
+				</div>
+				<div class="levelListWrapper" tabindex="0">
+					<div class="levelListSpacer"></div>
+					<ul class="levelList"></ul>
+					<div class="empty"></div>
+				</div>
+				<div class="levelBrowserActions">
+					<button class="create" type="button" title="新建关卡">＋新建</button>
+					<button class="duplicate" type="button" title="复制当前关卡">复制</button>
+					<button class="delete" type="button" title="删除当前关卡">删除</button>
+				</div>
+			</div>
+		</div>
+		<div class="resizer"></div>
 	</div>
 
 	<ul id="layers" class="niceList"></ul>
