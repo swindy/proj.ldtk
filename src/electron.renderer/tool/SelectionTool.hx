@@ -235,8 +235,12 @@ class SelectionTool extends Tool<Int> {
 		editor.clearSpecialTool();
 		movePreview.clear();
 
-		if( gesture==SG_BoxSelect )
+		if( gesture==SG_BoxSelect ) {
+			// A new Select gesture always starts from an empty selection.
+			if( !group.isEmpty() )
+				clear();
 			forcedRectangle = true;
+		}
 
 		super.startUsing(ev,m, extraParam);
 
@@ -248,9 +252,6 @@ class SelectionTool extends Tool<Int> {
 				cancelUsing();
 		}
 		else if( gesture==SG_BoxSelect ) {
-			// A new Select gesture always starts from an empty selection.
-			if( !group.isEmpty() )
-				clear();
 			ev.cancel = true;
 		}
 		else {
@@ -446,6 +447,9 @@ class SelectionTool extends Tool<Int> {
 			}
 		}
 
+		if( activeGesture==SG_BoxSelect && group.selectedElementsCount()==0 )
+			clear();
+
 		activeGesture = null;
 	}
 
@@ -487,9 +491,17 @@ class SelectionTool extends Tool<Int> {
 
 	override function useOnRectangle(m:Coords, left:Int, right:Int, top:Int, bottom:Int):Bool {
 		var replaceSelection = activeGesture==SG_BoxSelect;
-		if( left==right && top==bottom ) {
+		var isClick = left==right && top==bottom;
+		var clickCoords = m;
+		if( replaceSelection && !isClick && origin!=null && M.dist(origin.pageX, origin.pageY, m.pageX, m.pageY)<10*Const.SCALE ) {
+			// Small pointer jitter during a click must not turn into a box selection.
+			isClick = true;
+			clickCoords = origin;
+		}
+
+		if( isClick ) {
 			// Actually picking a single value, even though "rectangle" was triggered
-			var ge = editor.getGenericLevelElementAt(m);
+			var ge = editor.getGenericLevelElementAt(clickCoords);
 			if( ge!=null )
 				select([ ge ], !replaceSelection);
 			else
