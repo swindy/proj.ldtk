@@ -7,6 +7,7 @@ class SelectionTool extends Tool<Int> {
 	var isCopy = false;
 	var group : GenericLevelElementGroup;
 	public var pendingGesture : Null<SelectionGesture> = null;
+	var activeGesture : Null<SelectionGesture> = null;
 
 	public function new() {
 		super();
@@ -226,6 +227,7 @@ class SelectionTool extends Tool<Int> {
 	override function startUsing(ev:hxd.Event, m:Coords, ?extraParam:String) {
 		var gesture = pendingGesture;
 		pendingGesture = null;
+		activeGesture = gesture;
 
 		isCopy = gesture==SG_CopyTarget || App.ME.isCtrlCmdDown() && App.ME.isAltDown();
 		moveStarted = false;
@@ -246,8 +248,10 @@ class SelectionTool extends Tool<Int> {
 				cancelUsing();
 		}
 		else if( gesture==SG_BoxSelect ) {
-			if( group.isOveringSelection(m) )
-				startMovingExistingSelection(m, ev);
+			// A new Select gesture always starts from an empty selection.
+			if( !group.isEmpty() )
+				clear();
+			ev.cancel = true;
 		}
 		else {
 			if( group.isOveringSelection(m) )
@@ -306,7 +310,12 @@ class SelectionTool extends Tool<Int> {
 		movePreview.clear();
 		moveStarted = false;
 		startedOverSelecton = false;
+		activeGesture = null;
 		group.onMoveEnd();
+	}
+
+	override function useFloodfillAt(m:Coords):Bool {
+		return useOnRectangle(m, m.cx, m.cy, m.cx, m.cy);
 	}
 
 	public function hasEmptySpaceRect() : Bool {
@@ -436,6 +445,8 @@ class SelectionTool extends Tool<Int> {
 				}
 			}
 		}
+
+		activeGesture = null;
 	}
 
 
@@ -475,11 +486,12 @@ class SelectionTool extends Tool<Int> {
 
 
 	override function useOnRectangle(m:Coords, left:Int, right:Int, top:Int, bottom:Int):Bool {
+		var replaceSelection = activeGesture==SG_BoxSelect;
 		if( left==right && top==bottom ) {
 			// Actually picking a single value, even though "rectangle" was triggered
 			var ge = editor.getGenericLevelElementAt(m);
 			if( ge!=null )
-				select([ ge ], true);
+				select([ ge ], !replaceSelection);
 			else
 				select();
 		}
@@ -536,7 +548,7 @@ class SelectionTool extends Tool<Int> {
 				for(li in editor.curLevel.layerInstances)
 					_addRectFromLayer(li);
 			}
-			select(all, true);
+			select(all, !replaceSelection);
 
 			if( settings.v.emptySpaceSelection && !group.isEmpty() )
 				group.addSelectionRect(leftPx, rightPx, topPx, bottomPx);

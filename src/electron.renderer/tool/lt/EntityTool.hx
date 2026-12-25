@@ -3,6 +3,7 @@ package tool.lt;
 class EntityTool extends tool.LayerTool<Int> {
 	public var curEntityDef(get,never) : Null<data.def.EntityDef>;
 	static var PREV_CHAINABLE_EI: Null<data.inst.EntityInstance>;
+	var cleared = false;
 
 	public function new() {
 		super();
@@ -34,18 +35,31 @@ class EntityTool extends tool.LayerTool<Int> {
 	override function onBeforeToolActivation() {
 		super.onBeforeToolActivation();
 
-		if( curEntityDef==null )
+		if( !cleared && curEntityDef==null )
 			selectValue( getDefaultValue() );
 	}
 
 	inline function get_curEntityDef() return project.defs.getEntityDef( getSelectedValue() );
 
+	override function getSelectedValue() : Int {
+		return cleared ? -1 : super.getSelectedValue();
+	}
+
 	override function selectValue(v:Int) {
+		cleared = false;
+		sampledValueActive = false;
 		super.selectValue(v);
 	}
 
+	override function clearSampledValue() {
+		super.clearSampledValue();
+		cleared = true;
+		onValuePicking();
+		editor.updateToolButtons();
+	}
+
 	override function canEdit():Bool {
-		return super.canEdit() && getSelectedValue()>=0 && settings.v.showDetails;
+		return super.canEdit() && !cleared && getSelectedValue()>=0 && settings.v.showDetails;
 	}
 
 	override function getDefaultValue():Int{
@@ -84,6 +98,10 @@ class EntityTool extends tool.LayerTool<Int> {
 
 	override function customCursor(ev:hxd.Event, m:Coords) {
 		super.customCursor(ev,m);
+
+		// Erase does not show a placement preview under the mouse.
+		if( editor.selectedTool==ET_Erase )
+			return;
 
 		// editor.levelRender.clearTemp();
 

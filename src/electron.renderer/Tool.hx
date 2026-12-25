@@ -27,6 +27,7 @@ class Tool<T> extends dn.Process {
 	var pendingEditMode : Null<ToolEditMode> = null;
 	public var forcedRectangle = false;
 	public var ignoreShiftModifier = false;
+	public var sampledValueActive = false;
 
 	private function new() {
 		super(Editor.ME);
@@ -104,6 +105,14 @@ class Tool<T> extends dn.Process {
 	public function cancelUsing() {
 		curMode = null;
 		pendingEditMode = null;
+	}
+
+	public function hasSampledValue() : Bool {
+		return sampledValueActive;
+	}
+
+	public function clearSampledValue() {
+		sampledValueActive = false;
 	}
 
 	public function startUsing(ev:hxd.Event, m:Coords, ?extraParam:String) {

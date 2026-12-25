@@ -1,6 +1,8 @@
 package tool.lt;
 
 class IntGridTool extends tool.LayerTool<Int> {
+	var cleared = false;
+
 	public function new() {
 		super();
 	}
@@ -8,14 +10,31 @@ class IntGridTool extends tool.LayerTool<Int> {
 	override function onBeforeToolActivation() {
 		super.onBeforeToolActivation();
 
-		if( !editor.curLayerDef.hasIntGridValue( getSelectedValue() ) )
+		if( !cleared && !editor.curLayerDef.hasIntGridValue( super.getSelectedValue() ) )
 			selectValue( getDefaultValue() );
+	}
+
+	override function getSelectedValue() : Int {
+		return cleared ? -1 : super.getSelectedValue();
 	}
 
 	override function selectValue(v:Int) {
 		if( !curLayerInstance.def.hasIntGridValue(v) )
 			v = getDefaultValue();
+		cleared = false;
+		sampledValueActive = false;
 		super.selectValue(v);
+	}
+
+	override function canEdit() : Bool {
+		return super.canEdit() && !cleared;
+	}
+
+	override function clearSampledValue() {
+		super.clearSampledValue();
+		cleared = true;
+		onValuePicking();
+		editor.updateToolButtons();
 	}
 
 	override function getDefaultValue():Int {
@@ -36,6 +55,10 @@ class IntGridTool extends tool.LayerTool<Int> {
 
 	override function customCursor(ev:hxd.Event, m:Coords) {
 		super.customCursor(ev,m);
+
+		// Erase does not show a brush preview under the mouse.
+		if( editor.selectedTool==ET_Erase )
+			return;
 
 		if( isRunning() && rectangle ) {
 			var r = Rect.fromCoords(origin, m);

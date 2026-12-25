@@ -1219,13 +1219,26 @@ class Editor extends Page {
 	}
 
 	function handleEditingMouseDown(ev:hxd.Event, m:Coords) {
-		// While Sample is active, right click clears the current pick state.
-		if( ev.button==1 && selectedTool==ET_Sample ) {
-			resetTransientToolState();
-			selectedTool = ET_Draw;
-			ui.Tip.clear();
-			cursor.set(None);
-			updateToolButtons();
+		// Right click clears the current sampled brush, even after sampling completed
+		// and the editor returned to Draw.
+		if( ev.button==1 ) {
+			if( selectedTool==ET_Sample ) {
+				if( curTool!=null && curTool.hasSampledValue() )
+					curTool.clearSampledValue();
+				resetTransientToolState();
+				selectedTool = ET_Draw;
+				ui.Tip.clear();
+				cursor.set(None);
+				updateToolButtons();
+				return;
+			}
+
+			if( curTool!=null && curTool.hasSampledValue() ) {
+				curTool.clearSampledValue();
+				ui.Tip.clear();
+				cursor.set(None);
+				updateToolButtons();
+			}
 			return;
 		}
 
@@ -1385,6 +1398,7 @@ class Editor extends Page {
 					t.selectValue({ ids:[tileInf.tileId], mode:t.getMode() });
 				t.flipX = M.hasBit(tileInf.flips, 0);
 				t.flipY = M.hasBit(tileInf.flips, 1);
+				t.sampledValueActive = true;
 				t.onValuePicking();
 				levelRender.bleepLayerRectCase(li, m.cx, m.cy, 1, 1, 0xffcc00);
 				N.quick(L.t._("Loaded selection of ::n:: tiles", { n:t.getSelectedValue().ids.length }));
@@ -1400,6 +1414,7 @@ class Editor extends Page {
 				}
 				var t : tool.lt.IntGridTool = cast curTool;
 				t.selectValue(v);
+				t.sampledValueActive = true;
 				t.onValuePicking();
 				levelRender.bleepLayerRectCase(li, m.cx, m.cy, 1, 1, li.getIntGridColorAt(m.cx,m.cy));
 				return true;
@@ -1412,6 +1427,7 @@ class Editor extends Page {
 				switch ge {
 					case Entity(_, ei), PointField(_, ei, _, _):
 						t.selectValue(ei.defUid);
+						t.sampledValueActive = true;
 						t.onValuePicking();
 						levelRender.bleepEntity(ei);
 						return true;
@@ -1512,6 +1528,7 @@ class Editor extends Page {
 				}
 				var t : tool.lt.IntGridTool = cast curTool;
 				t.selectValue(picked);
+				t.sampledValueActive = true;
 				t.onValuePicking();
 				levelRender.bleepLayerRectCase(li, left, top, wid, hei, li.def.getIntGridValueDef(picked).color);
 				return true;
@@ -1534,6 +1551,7 @@ class Editor extends Page {
 				}
 				var t : tool.lt.EntityTool = cast curTool;
 				t.selectValue(pickedEi.defUid);
+				t.sampledValueActive = true;
 				t.onValuePicking();
 				levelRender.bleepEntity(pickedEi);
 				return true;
@@ -2118,7 +2136,9 @@ class Editor extends Page {
 		if( t==ET_Fill )
 			lines.push(L.t._("Left click: fill connected area once; dragging does not repeat"));
 		if( t==ET_Sample )
-			lines.push(L.t._("Right click: clear the current Sample state and return to Draw"));
+			lines.push(L.t._("Right click: clear the current Sample state and sampled brush"));
+		else if( curTool!=null && curTool.hasSampledValue() )
+			lines.push(L.t._("Right click: clear the current sampled brush"));
 
 		lines.push(L.t._("Alt+click: sample · Alt+Shift+drag: select · Ctrl+Alt+drag: copy · Middle mouse: pan"));
 		lines.push(L.t._("Esc: leave a temporary action or return from a non-default tool to Draw"));
@@ -2149,16 +2169,19 @@ class Editor extends Page {
 						var tt : tool.lt.TileTool = cast curTool;
 						var sel = tt.getSelectedValue();
 						var td = curLayerInstance.getTilesetDef();
-						lines.push(L.t._("Brush: ::n:: tile(s) · ::mode:: · Flips X: ::fx:: Y: ::fy::", {
-							n:sel.ids.length,
-							mode:tt.isRandomMode() ? L.t._("Random") : L.t._("Stamp"),
-							fx:tt.flipX ? L.t._("ON") : L.t._("off"),
-							fy:tt.flipY ? L.t._("ON") : L.t._("off"),
-						}));
 						var mb = tt.getActiveMapBrush();
 						if( mb!=null )
 							lines.push(L.t._("Map brush: ::w::×::h:: (::n:: tile(s), empty cells stay transparent)", { w:mb.wid, h:mb.hei, n:mb.cells.length }));
+						else if( sel.ids.length==0 )
+							lines.push(L.t._("Brush: none (sample or pick tiles from the palette)."));
 						else
+							lines.push(L.t._("Brush: ::n:: tile(s) · ::mode:: · Flips X: ::fx:: Y: ::fy::", {
+								n:sel.ids.length,
+								mode:tt.isRandomMode() ? L.t._("Random") : L.t._("Stamp"),
+								fx:tt.flipX ? L.t._("ON") : L.t._("off"),
+								fy:tt.flipY ? L.t._("ON") : L.t._("off"),
+							}));
+						if( mb==null )
 							lines.push(L.t._("Sample: left click for one cell · left drag for a multi-cell map brush"));
 						if( td!=null )
 							lines.push(L.t._("Tileset: ::name::", { name:td.identifier }));
@@ -2172,14 +2195,14 @@ class Editor extends Page {
 						if( v>0 && curLayerDef.hasIntGridValue(v) )
 							lines.push(L.t._("Brush: ::name:: (#::id::)", { name:curLayerDef.getIntGridValueDisplayName(v), id:v }));
 						else
-							lines.push(L.t._("Brush: no valid IntGrid value."));
+							lines.push(L.t._("Brush: none (sample or pick an IntGrid value)."));
 					}
 
 				case Entities:
 					if( Std.isOfType(curTool, tool.lt.EntityTool) ) {
 						var et : tool.lt.EntityTool = cast curTool;
 						lines.push( et.curEntityDef==null
-							? L.t._("Entity: none available.")
+							? L.t._("Entity: none (sample or pick an entity).")
 							: L.t._("Entity: ::name::", { name:et.curEntityDef.identifier })
 						);
 					}
@@ -2257,6 +2280,15 @@ class Editor extends Page {
 			updateToolButtons();
 			return;
 		}
+
+		// Keep the sampled result only for Draw (and Sample itself).
+		// Switching to any other editing state clears the current sample.
+		if( t!=ET_Draw && t!=ET_Sample && curTool!=null && curTool.hasSampledValue() )
+			curTool.clearSampledValue();
+
+		// Entering Select starts from a fresh selection.
+		if( t==ET_Select && selectionTool.any() )
+			selectionTool.clear();
 
 		selectedTool = t;
 		transientTool = null;

@@ -16,6 +16,7 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 
 	override function selectValue(v:data.DataTypes.TilesetSelection) {
 		super.selectValue(v);
+		sampledValueActive = false;
 		if( mapBrush!=null ) {
 			mapBrush = null;
 			editor.updateToolButtons();
@@ -39,6 +40,7 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 			hei: hei,
 			cells: cells,
 		};
+		sampledValueActive = true;
 		editor.updateToolButtons();
 	}
 
@@ -47,6 +49,15 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 			mapBrush = null;
 			editor.updateToolButtons();
 		}
+	}
+
+	override function clearSampledValue() {
+		mapBrush = null;
+		flipX = false;
+		flipY = false;
+		selectValue({ ids:[], mode:Stamp }); // also clears sampledValueActive
+		onValuePicking();
+		editor.updateToolButtons();
 	}
 
 	override function getSelectionMemoryKey():Null<String> {
@@ -113,7 +124,7 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 	inline function hasAlreadyPaintedAt(cx,cy) return paintedCells.exists( curLayerInstance.coordId(cx,cy) );
 
 	public function isRandomMode() return getSelectedValue().mode==Random;
-	public function isPaintingSingleTile() return getSelectedValue().ids.length==1;
+	public function isPaintingSingleTile() return getSelectedValue().ids.length<=1;
 
 	override function useAtInterpolatedGrid(cx:Int, cy:Int):Bool {
 		super.useAtInterpolatedGrid(cx, cy);
@@ -127,8 +138,8 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 					return true;
 
 			case Remove:
-				var mb = getActiveMapBrush();
-				if( mb!=null ? removeMapBrushAt(cx, cy, mb) : removeSelectedTileAt(cx, cy) )
+				// Erasing is independent from the sampled brush/map brush.
+				if( removeTileAt(cx, cy) )
 					return true;
 		}
 
@@ -136,6 +147,9 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 	}
 
 	override function useFloodfillAt(m:Coords):Bool {
+		if( getActiveMapBrush()==null && getSelectedValue().ids.length==0 )
+			return false;
+
 		var topTile = curLayerInstance.getTopMostGridTile(m.cx, m.cy);
 		var initialTileId : Null<Int> = topTile!=null ? topTile.tileId : null;
 		var flips = M.makeBitsFromBools(flipX, flipY);
@@ -233,6 +247,9 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 		var selRight = -Const.INFINITE;
 		var selBottom = -Const.INFINITE;
 
+		if( sel.ids.length==0 )
+			return false;
+
 		for(tid in sel.ids) {
 			selMap.set(tid,true);
 			selLeft = M.imin(selLeft, curTilesetDef.getTileCx(tid));
@@ -288,25 +305,19 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 		return anyChange;
 	}
 
-	function removeMapBrushAt(cx:Int, cy:Int, mb:data.DataTypes.MapBrush) : Bool {
-		var li = curLayerInstance;
-		var anyChange = false;
-		for(cell in mb.cells) {
-			var x = cx + ( flipX ? mb.wid-1-cell.dx : cell.dx );
-			var y = cy + ( flipY ? mb.hei-1-cell.dy : cell.dy );
-			if( !li.isValid(x,y) || hasAlreadyPaintedAt(x,y) )
-				continue;
+	function removeTileAt(cx:Int, cy:Int) : Bool {
+		if( hasAlreadyPaintedAt(cx,cy) )
+			return false;
 
-			editor.curLevelTimeline.markGridChange(li, x, y);
-			var changed = settings.v.tileStacking
-				? li.removeTopMostGridTile(x,y,true)
-				: li.removeAllGridTiles(x,y,true);
-			if( changed ) {
-				markAsPainted(x,y);
-				anyChange = true;
+		if( settings.v.tileStacking ) {
+			if( editor.curLayerInstance.removeTopMostGridTile(cx,cy,true) ) {
+				markAsPainted(cx,cy);
+				return true;
 			}
+			return false;
 		}
-		return anyChange;
+		else
+			return editor.curLayerInstance.removeAllGridTiles(cx,cy,true);
 	}
 
 	function drawMapBrushInRectangle(left:Int, top:Int, wid:Int, hei:Int, ?onlyCoordsMask:Map<Int,Bool>) : Bool {
@@ -437,6 +448,10 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 	override function customCursor(ev:hxd.Event, m:Coords) {
 		super.customCursor(ev,m);
 
+		// Erase does not show a brush preview under the mouse.
+		if( editor.selectedTool==ET_Erase )
+			return;
+
 		if( curTilesetDef==null || !curTilesetDef.isAtlasLoaded() ) {
 			editor.cursor.set(Forbidden);
 			ev.cancel = true;
@@ -457,6 +472,10 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 					MapTiles(curLayerInstance, mb, m.cx, m.cy, flips),
 					'Map brush ${mb.wid}x${mb.hei}'
 				);
+			}
+			else if( sel.ids.length==0 ) {
+				// Cleared sample: no brush preview.
+				return;
 			}
 			else if( isRandomMode() )
 				editor.cursor.set(
