@@ -32,8 +32,8 @@ for(const name of ['assets','extraFiles','node_modules']) fs.symlinkSync(path.jo
 app.getAppPath=()=>resources
 process.argv=[process.execPath,project]
 const {settings} = require('../../app/assets/playtest.cjs')
-settings(path.join(resources,'settings'),data.iid,project).set(
-  path.join(runtime,'Game/src-tauri/target/release/tun-game.exe'),tmp)
+const local=settings(path.join(resources,'settings'),data.iid,project)
+const exe=path.join(runtime,'Game/src-tauri/target/release/tun-game.exe')
 app.on('browser-window-created',(_,win)=>{
   const view=win.webContents
   const js=code=>view.executeJavaScript(code)
@@ -52,7 +52,20 @@ app.on('browser-window-created',(_,win)=>{
       await wait(1000)
       await js('document.querySelector(".changelog .close")?.click()')
       await wait(500)
-      console.log(await js('document.body.innerText.slice(-200)'))
+      const original=fs.statSync(project).mtimeMs
+      assert.equal(local.get(),null)
+      await js('document.querySelector(".startPlaytest").click()')
+      await until('!!document.querySelector(".runtimeApply")')
+      assert.equal(fs.statSync(project).mtimeMs,original)
+      assert.equal(await js('document.querySelector(".stopPlaytest").style.display'),'none')
+      await js('document.querySelector(".runtimeExe").value='+JSON.stringify(exe))
+      await js('document.querySelector(".runtimeApply").click()')
+      assert.equal(await js('document.querySelector(".runtimeStatus").textContent'),'已保存到本机')
+      assert.equal(local.get().exe,fs.realpathSync.native(exe))
+      await js('document.querySelector("button.editProject").click()')
+      await until('!document.querySelector(".runtimeApply")')
+      await wait(500)
+      console.log('PASS missing settings opens project panel before saving')
       for(let run=0;run<4;run++) {
         if(!run){
           win.focus()

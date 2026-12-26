@@ -196,6 +196,12 @@ class Editor extends Page {
 
 	public function playtest(?callback:Dynamic->Void, normal=false, atMouse=false) {
 		if( playtestBusy || curLevel==null ) return;
+		if( !hasRuntime() ) {
+			if( !ui.Modal.isOpen(ui.modal.panel.EditProject) )
+				new ui.modal.panel.EditProject();
+			if( callback!=null ) callback({status:"failed",message:"请先保存本工程的试玩设置"});
+			return;
+		}
 		var position = null;
 		if( atMouse ) {
 			var m = getMouse();

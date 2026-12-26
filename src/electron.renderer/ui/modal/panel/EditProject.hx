@@ -33,7 +33,10 @@ class EditProject extends ui.modal.Panel {
 				exe.val(config.exe);
 				root.val(config.root);
 			}
-			else root.val(project.getProjectDir());
+			else {
+				root.val(project.getProjectDir());
+				status.text("选择开发版 tun-game.exe，验证并保存后即可按 F6 试玩。");
+			}
 		} catch(e:Dynamic) status.text(Std.string(e));
 		jContent.find(".runtimeApply").click(_->{
 			try {
@@ -143,7 +146,8 @@ class EditProject extends ui.modal.Panel {
 
 	function updateProjectForm() {
 		ui.Tip.clear();
-		var jForms = jContent.find("dl.form");
+		// The local playtest controls are bound once, outside this refresh.
+		var jForms = jContent.find("dl.form:not(.runtimeForm)");
 		jForms.off().find("*").off();
 
 		// Simplified format adjustments
