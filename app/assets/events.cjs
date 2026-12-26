@@ -33,11 +33,10 @@ function search(db,k,text=''){
   const query=text.trim().toLowerCase()
   return db[tables[k]].filter(r=>(r.name+' '+r.id).toLowerCase().includes(query))
 }
-function validate(p,data){
+function validate(p,data,rows=entities(p)){
   const db=database(p)
   const fail=msg=>{throw Error('game/events.json '+msg)}
   if(data.version!==1 || !Array.isArray(data.events) || !data.bindings) fail('version or structure')
-  const rows=entities(p)
   const ids=new Set()
   for(const event of data.events){
     if(event.version!==1 || !/^[A-Za-z0-9_-]+$/.test(event.id||'') || ids.has(event.id))fail('version/id '+event.id)
@@ -63,6 +62,23 @@ function validate(p,data){
     event.pages.forEach((page,i)=>{
       const at=event.id+'.pages['+i+']'
       if(!spec.triggers.includes(page.trigger))fail(at+'.trigger')
+      if(page.graphic!=null){
+        const {characterId,direction}=page.graphic
+        if(!Number.isInteger(characterId)||characterId<0||characterId>239)fail(at+'.graphic.characterId')
+        check(direction,'direction',at+'.graphic.direction')
+      }
+      if(page.priority!=null&&!['below','same','above'].includes(page.priority))fail(at+'.priority')
+      for(const k of ['walkAnime','stepAnime','directionFix','through'])if(own(page,k))check(page[k],'bool',at+'.'+k)
+      const m=page.movement
+      if(m!=null){
+        if(!['fixed','random','approach','custom'].includes(m.type))fail(at+'.movement.type')
+        if(!Number.isInteger(m.speed)||m.speed<1||m.speed>6)fail(at+'.movement.speed')
+        if(!Number.isInteger(m.frequency)||m.frequency<1||m.frequency>5)fail(at+'.movement.frequency')
+        if(m.type==='custom'||m.route!=null){
+          if(!Array.isArray(m.route)||m.type==='custom'&&!m.route.length)fail(at+'.movement.route')
+          for(const dir of m.route)check(dir,'direction',at+'.movement.route')
+        }
+      }
       for(const k of ['commands','conditions'])check(page[k],k,at+'.'+k)
     })
   }
@@ -74,18 +90,28 @@ function validate(p,data){
   }
 }
 const drafts=new Map()
-function save(p,data){
-  drafts.set(p,data)
-  validate(p,data)
+function stage(p,data,rows){
+  validate(p,data,rows)
   const target=file(p)
   fs.mkdirSync(path.dirname(target),{recursive:true})
   const tmp=target+'.'+require('node:crypto').randomUUID()+'.tmp'
   fs.writeFileSync(tmp,JSON.stringify(data,null,2)+'\n',{flag:'wx'})
-  fs.renameSync(tmp,target)
-  drafts.delete(p)
+  return {
+    commit(){
+      drafts.set(p,data)
+      fs.renameSync(tmp,target)
+      drafts.delete(p)
+    },
+    cancel(){fs.rmSync(tmp,{force:true})}
+  }
+}
+function save(p,data){
+  drafts.set(p,data)
+  const pending=stage(p,data)
+  try{pending.commit()}catch(error){pending.cancel();throw error}
 }
 function beforePlay(p){
   if(drafts.has(p)) save(p,drafts.get(p))
   if(fs.existsSync(file(p))) validate(p,load(p))
 }
-module.exports={database,tables,search,spec,entities,load,validate,save,beforePlay,drafts}
+module.exports={database,tables,search,spec,entities,load,validate,stage,save,beforePlay,drafts}

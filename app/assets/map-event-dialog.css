@@ -1,0 +1,298 @@
+/* Native dialogs stay above the editor canvas, including in fullscreen mode. */
+#mapEventDialog, #mapEventDialog .me-popup {
+  --ink: #1b354e;
+  --muted: #536d87;
+  --line: #94adc5;
+  --paper: #e9f2fc;
+  --accent: #195f9e;
+  --gap: 8px;
+  --control: 26px;
+  box-sizing: border-box;
+  font: 13px/1.4 "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  color: var(--ink);
+  color-scheme: light;
+  padding: 0;
+  margin: auto;
+  background: var(--paper);
+  border: 1px solid #8aabc7;
+  border-radius: 9px;
+  box-shadow: 0 16px 70px #03152460;
+  overflow: auto;
+  max-width: 98vw;
+  max-height: 98vh;
+  -webkit-app-region: no-drag;
+}
+#mapEventDialog::backdrop, #mapEventDialog .me-popup::backdrop { background: #07193078 }
+#mapEventDialog[open] {
+  width: min(1120px, 98vw);
+  height: min(780px, 96vh);
+  display: grid;
+  grid-template-columns: minmax(730px, 1fr);
+  grid-template-rows: 37px auto 35px minmax(260px, 1fr) auto;
+}
+#mapEventDialog .me-form :is(button,input,select) {
+  all: revert;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--control);
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  padding: 1px 6px;
+  margin: 0;
+}
+#mapEventDialog .me-form input { user-select: text }
+#mapEventDialog .me-form :is(select,button) { cursor: pointer }
+#mapEventDialog .me-form button {
+  width: auto;
+  flex: none;
+  white-space: nowrap;
+  background: linear-gradient(#fff, #e0eaf3);
+  box-shadow: 0 1px 1px #072e5314;
+  padding: 0 10px;
+}
+#mapEventDialog .me-form :is(button,input,select):enabled:hover { border-color: var(--accent) }
+#mapEventDialog .me-form button:enabled:hover { background: #f7fcff; color: var(--accent) }
+#mapEventDialog .me-form button:enabled:active { background: #c3d9ee }
+#mapEventDialog .me-form :is(button,input,select):focus-visible { outline: 2px solid #2771b3; outline-offset: 1px }
+#mapEventDialog .me-form :is(button,input,select):disabled {
+  color: #728499;
+  border-color: #b6c6d6;
+  background: #dbe6f1;
+  cursor: default;
+  box-shadow: none;
+}
+#mapEventDialog .me-form button:is([data-action="ok"],[data-action="save-route"]):enabled {
+  background: var(--accent);
+  border-color: #144978;
+  color: white;
+  font-weight: 600;
+}
+#mapEventDialog .me-form button:is([data-action="ok"],[data-action="save-route"]):enabled:hover { background: #104e89 }
+#mapEventDialog .me-form button:is([data-action="delete"],[data-action="confirm-delete"]) { color: #963434 }
+#mapEventDialog .me-form button:is([data-action="delete"],[data-action="confirm-delete"]):hover {
+  color: white;
+  background: #aa3030;
+  border-color: #882121;
+}
+#mapEventDialog .me-bar, #mapEventDialog .me-footer, #mapEventDialog .me-tabs,
+#mapEventDialog .me-actions, #mapEventDialog .me-graphic-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+#mapEventDialog .me-bar {
+  min-height: 36px;
+  padding: 0 8px 0 14px;
+  background: #f6f9fd;
+  border-bottom: 1px solid #bfd0e1;
+  gap: 4px;
+}
+#mapEventDialog .me-bar strong { font-size: 14px; margin-right: 10px }
+#mapEventDialog .me-location, #mapEventDialog .me-status {
+  flex: 1;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#mapEventDialog .me-bar button {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  font: 20px/1 "Segoe UI Symbol", sans-serif;
+}
+#mapEventDialog .me-bar button, #mapEventDialog .me-bar button:disabled { background: transparent }
+#mapEventDialog .me-bar button:disabled { color: #b6c4d2; border: 0 }
+#mapEventDialog .me-bar button:enabled:hover { background: #dbeafa }
+#mapEventDialog .me-bar button[data-action^="close"] { margin-left: auto }
+#mapEventDialog .me-bar button[data-action^="close"]:hover { background: #b33030; color: white }
+#mapEventDialog .me-header {
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) auto;
+  gap: 14px;
+  align-items: end;
+}
+#mapEventDialog .me-header label { display: grid; gap: 3px; font-weight: 600 }
+#mapEventDialog .me-header input { height: 28px; font-weight: 400 }
+#mapEventDialog .me-header button { height: 43px; padding-inline: 14px }
+#mapEventDialog .me-tabs {
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+#mapEventDialog .me-tab-strip {
+  display: flex;
+  align-self: stretch;
+  flex: 1;
+  align-items: end;
+  gap: 3px;
+  padding: 0 2px;
+  overflow-x: auto;
+}
+#mapEventDialog .me-tab-strip::-webkit-scrollbar { height: 4px }
+#mapEventDialog .me-tab-strip::-webkit-scrollbar-thumb { background: #86a8ce }
+#mapEventDialog .me-tab-strip button {
+  min-width: 40px;
+  height: 29px;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background: #d4e3f3;
+  box-shadow: none;
+}
+#mapEventDialog .me-tab-strip button[aria-selected=true] {
+  background: white;
+  color: var(--accent);
+  border-top: 3px solid var(--accent);
+  font-weight: 700;
+}
+#mapEventDialog .me-hint { color: var(--muted); font-size: 12px; margin-right: 5px }
+#mapEventDialog .me-body {
+  display: grid;
+  grid-template-columns: clamp(328px, 34%, 388px) minmax(0, 1fr);
+  min-height: 0;
+  gap: var(--gap);
+  padding: var(--gap);
+  background: linear-gradient(#e3effc, #d4e2f1);
+}
+#mapEventDialog .me-left {
+  display: grid;
+  grid-template-columns: 32% minmax(0, 1fr);
+  grid-template-areas: "conditions conditions" "graphic move" "flags priority" "flags trigger";
+  grid-template-rows: auto auto minmax(min-content, 1fr) minmax(min-content, 1fr);
+  gap: var(--gap);
+  overflow-y: auto;
+}
+#mapEventDialog .me-conditions { grid-area: conditions }
+#mapEventDialog .me-graphic { grid-area: graphic }
+#mapEventDialog .me-move { grid-area: move }
+#mapEventDialog .me-flags { grid-area: flags }
+#mapEventDialog .me-priority { grid-area: priority }
+#mapEventDialog .me-trigger { grid-area: trigger }
+#mapEventDialog .me-panel, #mapEventDialog .me-right {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) - 2px);
+  background: linear-gradient(150deg, #cdddf0, #c3d6e9);
+  border: 1px solid #f8fbff;
+  box-shadow: inset 0 0 0 1px #b7cde2;
+  padding: var(--gap) 10px;
+  border-radius: 7px;
+}
+#mapEventDialog .me-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #0c2a47;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#mapEventDialog .me-condition, #mapEventDialog .me-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+#mapEventDialog .me-condition .me-check { flex: 0 0 83px }
+#mapEventDialog .me-check { cursor: pointer; white-space: nowrap; min-height: 20px }
+#mapEventDialog .me-form input[type=checkbox] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+#mapEventDialog .me-form .me-number, #mapEventDialog .me-form .me-state { flex: 0 0 74px }
+#mapEventDialog .me-form .me-comparison { flex: 0 0 42px }
+#mapEventDialog .me-option { display: grid; align-items: center; grid-template-columns: 44px 1fr }
+#mapEventDialog .me-move button { margin-left: 44px }
+#mapEventDialog :is(.me-flags,.me-trigger,.me-priority) { justify-content: space-around }
+#mapEventDialog .me-graphic button[data-action=graphic] {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  min-height: 76px;
+  background: repeating-conic-gradient(#f7faff 0 25%, #d6e3f0 0 50%) 0 / 26px 26px;
+}
+#mapEventDialog .me-sprite { display: block; image-rendering: pixelated }
+#mapEventDialog .me-empty { background: #fffffff0; border-radius: 4px; padding: 3px 6px }
+#mapEventDialog .me-right { min-height: 0; padding: var(--gap); overflow: hidden }
+#mapEventDialog .me-toolbar {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+  gap: 3px;
+  font-weight: normal;
+}
+#mapEventDialog .me-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+#mapEventDialog .me-footer {
+  padding: 9px 14px;
+  border-top: 1px solid #b0c4db;
+  background: #e7eff9;
+}
+#mapEventDialog .me-footer button { min-width: 88px; height: 30px }
+#mapEventDialog .me-status.me-error { color: #9c2424; user-select: text }
+#mapEventDialog .me-popup { max-width: 94vw; max-height: 92vh; min-width: 340px }
+#mapEventDialog .me-popup :is(p,.me-actions,.me-graphic-tools,.me-sequence) { margin: 14px }
+#mapEventDialog .me-popup p { max-width: 420px; overflow-wrap: anywhere }
+#mapEventDialog .me-popup .me-actions { justify-content: flex-end }
+#mapEventDialog .me-graphic-tools label { display: flex; align-items: center; gap: 4px; white-space: nowrap }
+#mapEventDialog .me-graphic-tools select { width: 70px }
+#mapEventDialog .me-graphic-tools span { color: var(--muted); margin-left: auto }
+#mapEventDialog .me-characters {
+  display: grid;
+  grid-template-columns: repeat(16, 40px);
+  max-height: min(550px, 62vh);
+  overflow: auto;
+  gap: 3px;
+  padding: 0 14px 14px;
+}
+#mapEventDialog .me-characters button {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0;
+}
+#mapEventDialog .me-characters button:only-child { grid-column: 1 / -1 }
+#mapEventDialog .me-characters button[aria-pressed=true] { background: #b2d6ff; border: 2px solid var(--accent) }
+#mapEventDialog .me-sequence {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 10px;
+  max-height: 40vh;
+  overflow: auto;
+  gap: 4px;
+  width: 420px;
+  min-height: 28px;
+  border-radius: 5px;
+  background: white;
+  color: var(--muted);
+}
+@media (max-height: 785px) {
+  #mapEventDialog { --gap: 6px; --control: 25px }
+  #mapEventDialog .me-header { padding-block: 6px }
+  #mapEventDialog .me-footer { padding-block: 6px }
+}
+@media (max-height: 725px) {
+  #mapEventDialog { --gap: 5px; --control: 23px }
+}
+@media (max-width: 960px) {
+  #mapEventDialog .me-header { gap: 8px }
+  #mapEventDialog .me-header button { padding-inline: 7px }
+  #mapEventDialog .me-hint { display: none }
+  #mapEventDialog .me-panel { padding-inline: 7px }
+}

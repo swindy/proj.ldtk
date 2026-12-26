@@ -46,9 +46,14 @@ async function arrive(id){
     if(now.scene==='MapScene'&&now.id===id)return now
     await frame()
   }
-  throw Error('Cannot arrive '+id+' '+await q('document.body.dataset.hud'))
+  throw Error('Cannot arrive '+id+' '+JSON.stringify(await snapshot())+' '+await q('document.body.dataset.hud'))
 }
-if(phase==='restore'){
+if(phase==='map-event'){
+  const now=await arrive('place_127')
+  assert.deepEqual([now.x,now.y],process.argv.slice(5).map(Number))
+  assert.ok(now.actors.some(a=>a.kind==='MapEvent'))
+  await talk(/地图事件测试/)
+} else if(phase==='restore'){
   await key('KeyL')
   const now=await arrive('place_127')
   assert.equal(now.keys,1)
@@ -82,7 +87,8 @@ await move('Up',6,4)
 await talk(/打开/)
 await move('Up',6,3)
 await key('ArrowRight')
-await arrive('place_005')
+const indoor=await arrive('place_005')
+assert.deepEqual([indoor.x,indoor.y],[2,3])
 await key('ArrowLeft')
 await arrive('place_127')
 await key('KeyK')

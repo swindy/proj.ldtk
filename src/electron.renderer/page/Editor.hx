@@ -35,6 +35,7 @@ class Editor extends Page {
 	// Tools
 	public var worldTool : WorldTool;
 	var panTool : tool.PanView;
+	var mapEvents : MapEvents;
 	public var resizeTool : Null<tool.ResizeTool>;
 	public var curTool(get,never) : tool.LayerTool<Dynamic>;
 	public var selectionTool: tool.SelectionTool;
@@ -109,6 +110,7 @@ class Editor extends Page {
 
 		worldRender = new display.WorldRender();
 		levelRender = new display.LevelRender();
+		mapEvents = new MapEvents(this);
 		camera = new display.Camera();
 		rulers = new display.Rulers();
 
@@ -258,7 +260,7 @@ class Editor extends Page {
 		}));
 		#end
 		electron.renderer.IpcRenderer.on("playtest:exit", onPlaytestExit);
-		jMainPanel.find(".startPlaytest").before('<button class="rpgEvents">事件</button>');
+		jMainPanel.find(".startPlaytest").before('<button class="rpgEvents" title="事件库 · 管理绑定和模板">事件库</button>');
 		jMainPanel.find(".rpgEvents").click(_ -> {
 			saveForPlaytest(result -> switch result {
 				case Saved(path):
@@ -669,9 +671,13 @@ class Editor extends Page {
 	}
 
 	override function onKeyPress(keyCode:Int) {
+		if( mapEvents.opened ) return;
 		super.onKeyPress(keyCode);
 
 		switch keyCode {
+			case K.ESCAPE if( selectedTool==ET_Event && !hasInputFocus() && !ui.Modal.hasAnyOpen() ):
+				handleToolbarEscape();
+				return;
 			case K.F5, K.F6 if( !hasInputFocus() && !ui.Modal.hasAnyOpen() && hasRuntime() ):
 				if( keyCode==K.F5 && App.ME.isShiftDown() )
 					electron.renderer.IpcRenderer.invoke("playtest:stop");
@@ -727,6 +733,7 @@ class Editor extends Page {
 
 
 	override function onAppCommand(cmd:AppCommand) {
+		if( mapEvents!=null && mapEvents.opened ) return;
 		super.onAppCommand(cmd);
 
 		switch cmd {
@@ -1254,6 +1261,13 @@ class Editor extends Page {
 		if( !ev.cancel && ui.ValuePicker.exists() )
 			ui.ValuePicker.ME.onMouseDown(ev, m);
 
+		if( !ev.cancel && !worldMode && selectedTool==ET_Event && !ui.ValuePicker.exists() && !isSpecialToolActive() ) {
+			ev.cancel = true;
+			if( ev.button==0 && !project.isBackup() && curLevel.inBounds(m.levelX,m.levelY) )
+				mapEvents.edit(m);
+			return;
+		}
+
 		if( !ev.cancel && resizeTool!=null && !ui.ValuePicker.exists() ) {
 			resizeTool.onMouseDown( ev, m );
 			if( resizeTool.isRunning() )
@@ -1426,6 +1440,7 @@ class Editor extends Page {
 
 			case ET_Fill:
 				curTool.fillOnce(m);
+			case ET_Event: return;
 		}
 
 		updateToolButtons();
@@ -1675,6 +1690,12 @@ class Editor extends Page {
 			// Propagate event to tools & UI components
 			panTool.onMouseMove(ev,m);
 			panTool.onMouseMoveCursor(cursorEvent,m);
+
+			if( selectedTool==ET_Event && !worldMode && !ui.ValuePicker.exists() && !isSpecialToolActive() ) {
+				if( !cursorEvent.cancel ) cursor.set(None);
+				cursor.onMouseMove(m);
+				return;
+			}
 
 			if( ui.ValuePicker.exists() ) {
 				ui.ValuePicker.ME.onMouseMove(ev,m);
@@ -2101,6 +2122,7 @@ class Editor extends Page {
 			case "move": ET_Move;
 			case "copy": ET_Copy;
 			case "fill": ET_Fill;
+			case "event": ET_Event;
 			case _: null;
 		}
 	}
@@ -2114,6 +2136,7 @@ class Editor extends Page {
 			case ET_Move: L.t._("Move");
 			case ET_Copy: L.t._("Copy");
 			case ET_Fill: L.t._("Fill");
+			case ET_Event: "事件模式";
 		}
 	}
 
@@ -2125,6 +2148,7 @@ class Editor extends Page {
 			case ET_Select: L.t._("Left drag to select elements. Dragging inside an existing selection moves it.");
 			case ET_Move: L.t._("Left drag a selection or selectable object to move it. Empty space does not edit the map.");
 			case ET_Copy: L.t._("Left drag a selection or selectable object to copy it. The original is kept.");
+			case ET_Event: "单击空白格新建事件，单击标记编辑已有事件。Esc 返回绘制。";
 			case ET_Fill: L.t._("Left click to fill the connected area once. Dragging does not repeat the fill.");
 		}
 	}
@@ -2143,6 +2167,8 @@ class Editor extends Page {
 
 		if( worldMode )
 			return refuse(L.t._("World view: return to a level to use layer tools."));
+
+		if( t==ET_Event ) return allow();
 
 		if( curLayerDef==null || curLayerInstance==null )
 			return refuse(L.t._("No layer available: create or select a layer first."));
@@ -2256,6 +2282,7 @@ class Editor extends Page {
 			lines.push(L.t._("Temporary shortcut action: returns to ::tool:: when released.", { tool:getToolLabel(selectedTool) }));
 
 		lines.push(getToolDescription(t));
+		if( t==ET_Event ) return lines.join("\n");
 
 		if( avail.available && project!=null && curLayerDef!=null && !worldMode ) {
 			lines.push(L.t._("Layer: ::name:: (::type::)", {
@@ -2387,9 +2414,14 @@ class Editor extends Page {
 			curTool.clearSampledValue();
 
 		// Entering Select starts from a fresh selection.
-		if( t==ET_Select && selectionTool.any() )
+		if( (t==ET_Select || t==ET_Event) && selectionTool.any() )
 			selectionTool.clear();
 
+		if( t==ET_Event ) {
+			clearResizeTool();
+			cursor.set(None);
+			N.quick(getToolDescription(t));
+		}
 		selectedTool = t;
 		transientTool = null;
 		transientSpecial = null;
@@ -3035,6 +3067,7 @@ class Editor extends Page {
 	}
 
 	function onGlobalEvent(e:GlobalEvent) {
+		if( mapEvents!=null ) mapEvents.invalidate(e);
 		// Logging
 		if( e==null )
 			App.LOG.error("Received null global event!");
@@ -3926,6 +3959,7 @@ class Editor extends Page {
 	}
 
 	override function onDispose() {
+		mapEvents.dispose();
 		#if debug
 		js.Syntax.code("delete window.ldtkPlaytestView");
 		#end
@@ -4019,6 +4053,7 @@ class Editor extends Page {
 	var wasLocked : Bool = null;
 	override function update() {
 		super.update();
+		mapEvents.update(selectedTool==ET_Event && !worldMode && !isSpecialToolActive() && !ui.ValuePicker.exists());
 
 		if( camera.isAnimated() )
 			cursor.onMouseMove( getMouse() );

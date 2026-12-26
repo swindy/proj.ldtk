@@ -3,6 +3,7 @@
   "triggers": [
     "ActionButton",
     "PlayerTouch",
+    "EventTouch",
     "Autorun",
     "Parallel"
   ],
@@ -22,6 +23,13 @@
     "Item": {
       "itemId": "string",
       "amount": "int"
+    },
+    "VariableAtLeast": {
+      "key": "string",
+      "value": "int"
+    },
+    "Actor": {
+      "actorId": "string"
     }
   },
   "commands": {

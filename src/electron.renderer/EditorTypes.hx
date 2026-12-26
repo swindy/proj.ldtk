@@ -137,6 +137,7 @@ enum EditTool {
 	ET_Move;
 	ET_Copy;
 	ET_Fill;
+	ET_Event;
 }
 
 enum SelectionGesture {
