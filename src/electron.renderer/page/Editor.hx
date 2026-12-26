@@ -246,6 +246,11 @@ class Editor extends Page {
 	}
 
 	function initUI() {
+		#if debug
+		js.Syntax.code("window.ldtkPlaytestView={0}", () -> ({
+			level:curLevel.iid,x:camera.worldX,y:camera.worldY,zoom:camera.adjustedZoom
+		}));
+		#end
 		electron.renderer.IpcRenderer.on("playtest:exit", onPlaytestExit);
 		jMainPanel.find(".startPlaytest").before('<button class="rpgEvents">事件</button>');
 		jMainPanel.find(".rpgEvents").click(_ -> {
@@ -3915,6 +3920,9 @@ class Editor extends Page {
 	}
 
 	override function onDispose() {
+		#if debug
+		js.Syntax.code("delete window.ldtkPlaytestView");
+		#end
 		electron.renderer.IpcRenderer.removeListener("playtest:exit", onPlaytestExit);
 		if( playtestBusy || playtestSession!=null )
 			electron.renderer.IpcRenderer.invoke("playtest:stop");

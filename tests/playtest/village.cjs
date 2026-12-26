@@ -53,13 +53,19 @@ app.on('browser-window-created',(_,win)=>{
       await click(process.env.TUN_MERCHANT?'商战示例':'村庄模板')
       await click('保存')
       await wait(500)
+      const before=await js("window.ldtkPlaytestView()")
+      assert.equal(before.level,data.levels[0].iid)
+      for(const phase of process.env.TUN_MERCHANT?['merchant']:['save','restore']){
       win.focus()
       for(const type of ['keyDown','keyUp'])view.sendInputEvent({type,keyCode:'F6'})
       await until('document.querySelector(".stopPlaytest").style.display!=="none"')
-      require('node:child_process').execFileSync('node',['tests/playtest/walk.mjs',profile],{timeout:55000,stdio:'inherit',windowsHide:true})
+      require('node:child_process').execFileSync('node',['tests/playtest/walk.mjs',profile,phase,data.iid],{timeout:55000,stdio:'inherit',windowsHide:true})
       await js('document.querySelector(".stopPlaytest").click()')
       await until('document.querySelector(".stopPlaytest").style.display==="none"')
-      console.log('PASS village F6')
+      await wait(1300)
+      assert.deepEqual(await js("window.ldtkPlaytestView()"),before)
+      console.log('PASS village F6, unchanged editor view',phase,before)
+      }
       app.exit(0)
     }catch(e){ console.error(e); await js('require("electron").ipcRenderer.invoke("playtest:stop")'); app.exit(1) }
   })

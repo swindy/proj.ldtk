@@ -38,7 +38,26 @@ async function talk(re){
 }
 await q("dispatchEvent(new Event('focus'))")
 console.log(await snapshot())
-if(process.env.TUN_MERCHANT){
+const phase=process.argv[3]
+const formal=JSON.stringify('tun:game:'+process.argv[4])
+async function arrive(id){
+  for(let i=0;i<120;i++){
+    const now=await snapshot()
+    if(now.scene==='MapScene'&&now.id===id)return now
+    await frame()
+  }
+  throw Error('Cannot arrive '+id+' '+await q('document.body.dataset.hud'))
+}
+if(phase==='restore'){
+  await key('KeyL')
+  const now=await arrive('place_127')
+  assert.equal(now.keys,1)
+  assert.deepEqual([now.x,now.y],[6,3])
+  assert.equal(now.actors.some(a=>a.kind==='Door'),false)
+  assert.equal(await q('localStorage.getItem('+formal+')'),'formal-unchanged')
+  await talk(/空/)
+  assert.equal((await snapshot()).keys,1)
+} else if(process.env.TUN_MERCHANT){
   await key("Enter")
   assert.equal((await snapshot()).scene,"Menu")
   await talk(/购买成功/)
@@ -47,6 +66,7 @@ if(process.env.TUN_MERCHANT){
   await talk(/战斗胜利/)
   assert.equal((await snapshot()).scene,"MapScene")
 } else {
+await q('localStorage.setItem('+formal+',"formal-unchanged")')
 await talk(/村口/)
 await move('Right',5,4)
 await move('Right',6,4)
@@ -61,5 +81,13 @@ await move('Right',6,4)
 await move('Up',6,4)
 await talk(/打开/)
 await move('Up',6,3)
+await key('ArrowRight')
+await arrive('place_005')
+await key('ArrowLeft')
+await arrive('place_127')
+await key('KeyK')
+assert.match(await q("document.body.dataset.hud"),/保存/)
+assert.equal(await q('localStorage.getItem('+formal+')'),'formal-unchanged')
+await new Promise(resolve=>setTimeout(resolve,2200))
 }
 ws.close()

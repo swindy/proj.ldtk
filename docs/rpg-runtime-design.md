@@ -20,8 +20,8 @@
 2. [Editor.onSave](../src/electron.renderer/page/Editor.hx) 的现有完成回调在失败时也会执行。新增显式成功、失败、取消结果，兼容已有调用方。另存后重新取文件路径，项目已切换或关卡已删除时中止。备份不自动覆盖源文件。
 3. 保存成功后校验工程在配置的地图根目录内，主文件、目标外部文件、图集和关卡标识可解析。F6 找不到目标时显示文件与关卡，禁止回退到默认地图。
 4. [Electron 主进程](../src/electron.main/ElectronMain.hx) 的 PlaytestProcess 直接以参数数组启动本机配置的 `Game/src-tauri/target/release/tun-game.exe`。保存可执行文件、地图根和项目关联，不再配置浏览器、端口或地图服务器。若文件缺失，提示在 Game 执行 `npm run build:win`。
-5. **待接入**　Tauri 宿主解析启动请求，把校验后的配置传给 desktop.html 共用的 Main.hx。LDtk 传主工程及按 IID 解析后的关卡名。Runtime 通过受限的 Tauri 读取接口加载工程、目标 .ldtkl、图集和事件文件。相对路径以主工程目录为基准，规范化后限制在允许的地图根内。沿用 LdtkWorld 的数据解析，替换其文件获取入口。仅改地图无需重新构建，不复制进 dist。
-6. **待接入**　游戏完成地图解析和首帧绘制后回报会话、实际关卡和出生坐标。编辑器区分启动中、就绪、失败、超时和已退出。进程创建成功仅代表启动中。窗口关闭以该子进程退出为准，超时保留诊断信息并允许重试。
+5. Tauri 宿主解析启动请求，把校验后的配置传给 desktop.html 共用的 Main.hx。LDtk 传主工程及按 IID 解析后的关卡名。Runtime 通过受限的 Tauri 读取接口加载工程、目标 .ldtkl、图集和事件文件。相对路径以主工程目录为基准，规范化后限制在允许的地图根内。沿用 LdtkWorld 的数据解析，替换其文件获取入口。仅改地图无需重新构建，不复制进 dist。
+6. 游戏完成地图解析和首帧绘制后回报会话、实际关卡和出生坐标。编辑器区分启动中、就绪、失败、超时和已退出。进程创建成功仅代表启动中。窗口关闭以该子进程退出为准，超时保留诊断信息并允许重试。
 7. 启动中忽略重复按键。再次试玩先保存和校验，成功后关闭原实例再启动。停止及退出编辑器只清理本次拥有的子进程，保留手动启动的其他游戏实例。现有 [CommandRunner](../src/electron.renderer/ui/modal/dialog/CommandRunner.hx) 会保持模态，试玩改用非阻塞管理器。
 
 ### 现有 Windows 桌面入口
@@ -35,13 +35,13 @@
 | `npm run test:win` | 运行真实 EXE，现有脚本仅对测试进程启用 WebView2 CDP。证据位于 Game/build/evidence/desktop |
 | `npm run bundle:win` | 构建 Windows NSIS 安装包，用于发布验收 |
 
-**当前边界**　Game/src-tauri/src/main.rs 启动默认窗口，tauri.conf.json 指向 desktop.html。现有测试覆盖桌面渲染和布局。指定外部工程、当前关卡、存档隔离和首帧回执仍需开发与独立验证。保留 desktop.html 单 Canvas 布局以及未传试玩参数时的现有启动行为。
+**当前入口**　开发 EXE 无参数时保留原 Demo。F5、F6 均走独立进程，均使用试玩档。带 production 特性的安装包无参数进入标题，加载安装目录 maps/project.ldtk，拒绝测试参数。生产打包需使用第 7 节的完整命令。
 
-### 两端 CLI 约定（拟新增）
+### 两端 CLI 约定
 
-按验收需要逐步增加，先打通启动和回执。命令示例为目标接口，当前版本尚不能执行。手工 F6 和自动化共用保存、校验、加载及启动逻辑。脚本只负责传参与断言。
+编辑器 CLI 仅在 debug 编译中启用。开发环境以 app/node_modules/electron/dist/electron.exe app 代替表中的 LDtk.exe。编辑器请求需提供 version、session、project 和 level，playtest 还需提供 exe。npc-create 和 village-create 供隔离夹具创建实体。
 
-| 调用方 | 建议入口 | 观察结果 |
+| 调用方 | 入口 | 观察结果 |
 |---|---|---|
 | LDtk 或独立测试 | `tun-game.exe --ldtk-playtest "<请求文件绝对路径>"` | 打开真实窗口，写入首帧状态，继续运行到用户关闭 |
 | Runtime 回归 | `tun-game.exe --ldtk-playtest "<请求文件绝对路径>" --test-case map-load` | 在测试构建中运行指定用例，输出结果后退出。后续按需加入 spawn、npc、transfer、save-load |
@@ -68,27 +68,27 @@
 {"version":1,"session":"run-001","status":"ready","level":"place_127","spawn":{"x":12,"y":8,"direction":"down"}}
 ```
 
-- ready 表示在运行，自动化最终结果为 passed 或 failed。失败结果包含 code、message 和相关文件或实体。建议测试退出码为 0 通过、2 参数错误、3 加载失败、4 断言失败、5 超时。调用方默认等待 30 秒，超时或未收到匹配的最终结果即判失败，保存诊断文件。普通试玩收到 ready 后继续运行。
+- ready 表示在运行，自动化最终结果为 passed 或 failed。失败结果包含 code、message 和相关文件或实体。测试退出码为 0 通过、2 参数错误、3 加载失败、4 断言失败、5 超时。启动等待 30 秒，编辑器 CLI 等待 60 秒，超时或未收到匹配的最终结果即判失败，保存诊断文件。普通试玩收到 ready 后继续运行。
 - 测试仅允许预定义用例，自动修改限于隔离副本，存档使用独立命名空间。生产安装包不开放测试指令。既有 test:win 继续直接验证发布窗口，新增 CLI 用例独立执行。
 
 ## 3. 游戏运行与地图
 
 - **状态切换**　Boot → Loading → Title → NewGame 或 LoadGame → Map。直接试玩从 Loading 进入 Map。Map 可暂停进入 Dialogue、Menu、Battle，返回时恢复输入。Transfer 先验证目标与落点，再替换地图。失败保留原关和玩家。
-- **每帧更新**　采集输入 → 固定时间步更新玩家、实体和事件 → 相机跟随 → HD-2D 渲染 → UI。初始建议每秒 60 次模拟，限制后台恢复后的补帧，失焦清除按键。交互键一次按下只消费一次。
+- **每帧更新**　采集输入 → 固定时间步更新玩家、实体和事件 → 相机跟随 → HD-2D 渲染 → UI。每秒 60 次模拟，限制后台恢复后的补帧，失焦清除按键。交互键一次按下只消费一次。
 - **渲染边界**　复用 Game/src/LdtkWorld.hx 与 TilemapWorld.hx。游戏逻辑持有格坐标和朝向，平滑插值得到地图像素坐标，再交给现有 Shader。将 Main.hx 中按时间生成的演示角色和自由镜头限定在 Demo，避免每帧覆盖玩家与相机。
-- **换图**　保留主工程索引，按需读取目标 .ldtkl。加载请求带序号，丢弃过期响应。成功后释放旧纹理、监听和实体，保留共享资源。传送落点离开触发区后再允许触发，避免往返死循环。
+- **换图**　保留主工程索引，按需读取目标 .ldtkl。Transfer 期间拒绝第二个换图请求。成功后释放旧纹理、监听和实体，保留共享资源。传送落点离开触发区后再允许触发，避免往返死循环。
 
 | 数据 | 首版规则 |
 |---|---|
 | Terrain / Tiles | 兼容现有单层地图。按层名和类型识别，新增逻辑层不改变地形绘制顺序 |
-| Collision / IntGrid | 0 继承地形，1 禁行，2 强制允许地形通行，3 水域，4 特殊。先实现 0–2。边界始终阻挡，动态实体独立判断。未标注地形暂可通行并提示，禁止从视觉高度推断 |
-| Entities / Entities | PlayerStart、SpawnPoint、NPC、Chest、Door、Item、Enemy。出生优先级为指定格、目标出生点、唯一默认出生点。旧图缺失时仅试玩可寻找首个可走格并警告 |
-| Events / Entities | Transfer.destination 指向跨关 SpawnPoint，Trigger 可配置范围与触发方式。校验目标类型、关卡及落点 |
+| Collision / IntGrid | 0 继承地形，1 禁行，2 强制允许地形通行，3 水域，4 特殊。3、4 暂按禁行处理。边界始终阻挡，动态实体独立判断。未标注地形暂可通行，禁止从视觉高度推断 |
+| Entities / Entities | PlayerStart、SpawnPoint、NPC、Chest、Door。出生优先级为指定格、目标出生点、唯一默认出生点。旧图缺失时寻找首个可走格并警告 |
+| Events / Entities | Transfer.destination 指向跨关 SpawnPoint，其他实体可按格触发事件页。校验目标类型、关卡及落点 |
 | Regions / IntGrid | 后续按需用于遇敌与区域规则 |
 
 ## 4. 事件、数据与存档
 
-实体引用沿用 LDtk IID。地图保存对象位置和 eventId。复杂事件建议放在 Arts/Maps/game/events，下设独立公共事件目录，业务 ID 与显示名称分离。事件文件与地图保存全部成功后才启动。两仓用版本化 JSON 样例验证协议，后续可提取共享 Haxe 类型，避免互相依赖源码绝对路径。
+实体引用沿用 LDtk IID。地图保存对象位置和 eventId。工程同级 game/events.json 保存 version、events 和 bindings。bindings 以实体 IID 关联事件 ID，实体字段 eventId 优先。公共事件也从 events 按 ID 读取。事件文件与地图保存全部成功后才启动。两仓用版本化 JSON 样例验证协议，后续可提取共享 Haxe 类型，避免互相依赖源码绝对路径。
 
 事件包含有序 pages，每页含 conditions、trigger、graphic、commands。由后向前选择首个全部条件成立的页，无匹配页时停用。全局开关跨对象共享，独立开关按项目、关卡、实体 IID 和键名隔离。
 
@@ -108,9 +108,9 @@
 }
 ```
 
-- 先实现确认、玩家接触、自动执行以及消息、选项、变量、开关、分支、等待、道具、传送。再增加移动、音频、公共事件、商店、战斗与并行。解释器保存指令位置和等待原因，限制每帧执行量，禁止重复进入。异常、退出和换图必须释放输入锁。
+- 支持确认、玩家接触、自动执行以及消息、选项、变量、开关、分支、等待、道具、传送。支持移动、短提示音、公共事件、商店、战斗与并行。解释器保存指令位置和等待原因，限制每帧执行量，禁止重复进入。异常、退出和换图必须释放输入锁。
 - 存档记录协议版本、工程 IID、当前关卡和玩家、队伍、道具、开关与实体变化。初版只在稳定的地图状态保存。试玩和正式进度分开，试玩跨会话可恢复。缺失实体或版本不兼容应提示且保留原存档。
-- 编辑器最后接入事件页、指令参数表单和数据库引用选择。所有指令均须有运行端处理及错误定位后才开放配置。
+- 编辑器工具栏的「事件」提供事件页、指令参数表单和数据库引用选择。所有指令均须有运行端处理及错误定位后才开放配置。
 
 ## 5. 用现有行走图集测试实体创建
 
@@ -130,3 +130,45 @@ y = floor(characterId / 16) * 16
 ## 6. 贯穿验收
 
 用测试工程副本布置村庄与民居。玩家出生后与 NPC 对话，先试门被拒绝，开箱取得钥匙，重复开箱不发奖。开门进入民居再返回，保存退出后读档，门和宝箱状态保留。关闭试玩后编辑器关卡与视角不变，正式存档不受影响。仅改地图再试玩，画面必须反映刚才的修改。
+
+## 7. 本机复现与交付
+
+验证基线为 E 1b9901b3 与 R 2769880。最终验收脚本和本节随 E 的 P9.4 提交。保留 R 工作区已有的 Tauri、Vite 和构建脚本修改，单独检出已提交文件不能复现全部窗口环境。原 Arts/Maps 未写入剧情，夹具在 Game/build/village 下，生成时会使用第 5 节的本地图集。换一套实体 IID 前请使用新的夹具目录或先备份旧事件。
+
+### 生成并验证
+
+在 E 根执行 `haxe main.debug.hxml` 和 `haxe renderer.debug.hxml`，在 R 的 Game 目录依次运行以下命令。重新生成地图后同目录旧的 game/events.json 可能仍引用上一批 IID，建议用干净目录。
+
+```powershell
+npm.cmd test
+npm.cmd run build:win
+node tools/playtest-fixture.mjs --village
+node tools/create-npc.mjs --village
+```
+
+回到 E 根运行以下命令。village.cjs 在隔离副本上点击「事件 → 村庄模板 → 保存」，执行两次 F6。设置环境变量 TUN_MERCHANT=1 时改为商店和战斗示例。window.cjs 另验地图修改、F5 和指定格试玩。
+
+```powershell
+node --test tests/playtest/*.test.cjs
+app/node_modules/electron/dist/electron.exe tests/playtest/village.cjs D:/workspace-unity/proj.tun
+app/node_modules/electron/dist/electron.exe tests/playtest/window.cjs D:/workspace-unity/proj.tun
+```
+
+### 手动试玩与打包
+
+1. 在 LDtk 打开 Game/build/village/fixture.ldtk。在 Project 里关联 Game/src-tauri/target/release/tun-game.exe，地图根选择 Game/build/village。首次使用时在「事件」中选择「村庄模板」并保存。当前本机样例已有绑定。选择 place_127 后按 F6。
+2. 用方向键或 WASD 行走，Enter 或空格确认。面前 NPC 在 (4,3)，宝箱在 (5,3)，门在 (6,3)，传送格在 (7,3)。开门后走入传送格，室内向左返回。K 保存，L 读档，F9 切换调试面板，Shift+F5 停止。存档按项目 IID、WebView2 配置和试玩或正式命名空间区分，当前各一个槽。
+3. 商店和战斗结果写入指令指定的变量，1 为购买成功或胜利，0 为取消或撤退，-1 为余额不足或战败。使用 If 和 Variable 条件接后续对白。默认表见 Game/protocol/database.json，可在地图目录 game/database.json 覆盖。
+4. 打包前在 R 的 Game 目录运行下列命令。最后一行将共享输出路径恢复成可供 LDtk 启动的开发 EXE。安装包在 src-tauri/target/release/bundle/nsis 下，仅供本地验证，素材未提交。
+
+```powershell
+node tools/stage-game.mjs build/village/fixture.ldtk
+npm.cmd run bundle:win -- --features production --config build/standalone.json
+npm.cmd run build:win
+```
+
+### 当前限制
+
+- 绘制沿用 4 个角色槽位，最多显示玩家和最近的 3 个实体。宝箱与门在夹具中使用角色帧占位。事件页暂不切换外观。
+- 战斗是单角色对单敌的轮流攻击，商店每次购买一件。并行事件不可打开阻塞界面或传送。自动页在本次入图每实体每页触发一次。
+- 地图和事件分别保存。事件文件使用临时文件替换，校验或写入失败时阻止试玩。读档核对当前恢复地图的实体，其他地图的全量引用迁移尚未实现。
