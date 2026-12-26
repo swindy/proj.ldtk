@@ -50,7 +50,7 @@ app.on('browser-window-created',(_,win)=>{
       const click=label=>js('Array.from(document.querySelectorAll("#rpgEvents button")).find(b=>b.textContent==='+JSON.stringify(label)+').click()')
       await js('document.querySelector(".rpgEvents").click()')
       await until('!!document.querySelector("#rpgEvents")')
-      await click('村庄模板')
+      await click(process.env.TUN_MERCHANT?'商战示例':'村庄模板')
       await click('保存')
       await wait(500)
       win.focus()

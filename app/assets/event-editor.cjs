@@ -41,6 +41,19 @@ function village(m,rows){
     m.change(d=>d.bindings[r.iid]=event.id)
   }
 }
+function merchant(m,rows){
+  const npc=rows.find(r=>r.__identifier==='NPC'&&!m.data.bindings[r.iid])
+  if(!npc)throw Error('请先放置尚未绑定事件的 NPC')
+  const event=m.add()
+  const text=text=>({type:'ShowText',text})
+  event.name='商人和巡逻兵'
+  const result=(yes,no)=>({type:'If',condition:{type:'Variable',key:'result',value:1},yes:[text(yes)],no:[text(no)]})
+  event.pages[0].commands=[
+    {type:'Shop',shopId:'village',key:'result'},result('购买成功','未购买'),
+    {type:'Battle',actorId:'hero',troopId:'scout',key:'result'},result('战斗胜利','未获胜')
+  ]
+  m.change(d=>d.bindings[npc.iid]=event.id)
+}
 function open(doc,p){
   const m=model(p),rows=api.entities(p),db=api.database(p)
   const dialog=doc.createElement('dialog')
@@ -135,6 +148,7 @@ function open(doc,p){
     index=Math.max(0,Math.min(index,all.length-1))
     select(head,all.map((e,i)=>[i,e.name||e.id]),index,v=>{index=+v;current=0})
     button(head,'新建',()=>{index=all.length;m.add();current=0})
+    button(head,'商战示例',()=>merchant(m,rows))
     button(head,'村庄模板',()=>village(m,rows))
     button(head,'撤销',()=>m.undo())
     button(head,'保存',()=>{m.save();dialog.close()})

@@ -68,6 +68,15 @@
     },
     "Common": {
       "id": "string"
+    },
+    "Shop": {
+      "shopId": "string",
+      "key": "string"
+    },
+    "Battle": {
+      "actorId": "string",
+      "troopId": "string",
+      "key": "string"
     }
   }
 }

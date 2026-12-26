@@ -38,6 +38,15 @@ async function talk(re){
 }
 await q("dispatchEvent(new Event('focus'))")
 console.log(await snapshot())
+if(process.env.TUN_MERCHANT){
+  await key("Enter")
+  assert.equal((await snapshot()).scene,"Menu")
+  await talk(/购买成功/)
+  assert.equal((await snapshot()).scene,"Battle")
+  await key("Enter")
+  await talk(/战斗胜利/)
+  assert.equal((await snapshot()).scene,"MapScene")
+} else {
 await talk(/村口/)
 await move('Right',5,4)
 await move('Right',6,4)
@@ -52,4 +61,5 @@ await move('Right',6,4)
 await move('Up',6,4)
 await talk(/打开/)
 await move('Up',6,3)
+}
 ws.close()
