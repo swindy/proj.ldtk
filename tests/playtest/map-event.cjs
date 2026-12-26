@@ -69,6 +69,14 @@ app.on('browser-window-created',(_,win)=>{
       const entities=()=>read().levels[0].layerInstances.find(l=>l.__identifier==='Events').entityInstances
       const element=s=>'document.querySelector('+JSON.stringify(s)+')'
       const click=s=>js(element(s)+'.click()')
+      const checkWindow=async selector=>{
+        const style=await js(`(()=>{
+          const dialog=${element(selector)}
+          return {scheme:getComputedStyle(dialog).colorScheme,overflow:dialog.scrollWidth-dialog.clientWidth}
+        })()`)
+        assert.equal(style.scheme,'dark',selector)
+        assert.ok(style.overflow<=1,selector+' overflows horizontally')
+      }
       const action=s=>click(dialog+' [data-action="'+s+'"]')
       const input=(name,value)=>js('(()=>{const e='+element(dialog+' [name="'+name+'"]')+';e.value='+JSON.stringify(value)+';e.dispatchEvent(new Event("input"))})()')
       const point=await js('(()=>{const r=document.querySelector("canvas").getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()')
@@ -102,12 +110,19 @@ app.on('browser-window-created',(_,win)=>{
       await action('delete-page')
       await action('delete-page')
       await action('graphic')
+      await checkWindow('.me-popup[open]')
       await click('[data-character="17"]')
       await click('.map-commands-add')
+      await checkWindow('dialog.map-commands-editor[open]')
       await js(element('dialog.map-commands-editor textarea[name=text]')+'.value="地图事件测试"')
       await click('.map-commands-confirm')
       await until('!!document.querySelector(".map-commands-row[data-type=ShowText]")')
       await wait(400)
+      await checkWindow(dialog)
+      const background=s=>js('getComputedStyle('+element(s)+').backgroundColor')
+      const selection=await background('.me-tab-strip [aria-selected=true]')
+      assert.equal(await background('.map-commands-row.is-selected'),selection)
+      assert.notEqual(await background('.map-commands-list'),selection)
       if(process.env.MAP_EVENT_CAPTURE) fs.writeFileSync(process.env.MAP_EVENT_CAPTURE,(await view.capturePage()).toPNG())
       await action('apply')
       await until('document.querySelector("#mapEventDialog .me-status")?.textContent==="更改已应用"')
@@ -141,9 +156,8 @@ app.on('browser-window-created',(_,win)=>{
       win.focus()
       view.sendInputEvent({type:'mouseMove',x:point.x+9,y:point.y})
       await wait(120)
-      view.sendInputEvent({type:'mouseMove',...point})
-      await wait(40)
       view.sendInputEvent({type:'keyDown',keyCode:'Shift'})
+      view.sendInputEvent({type:'mouseMove',...point,modifiers:['shift']})
       for(const type of ['keyDown','keyUp'])view.sendInputEvent({type,keyCode:'F6',modifiers:['shift']})
       view.sendInputEvent({type:'keyUp',keyCode:'Shift'})
       await until('document.querySelector(".stopPlaytest").style.display!=="none"')
