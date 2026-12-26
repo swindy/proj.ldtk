@@ -28,6 +28,7 @@ class ElectronMain {
 		});
 
 		initIpcBindings();
+		js.Syntax.code("require('./playtest-process.cjs').install({0},{1},{2})", App, IpcMain, Settings.getDir());
 	}
 
 
