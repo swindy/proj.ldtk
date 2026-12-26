@@ -645,15 +645,42 @@ class Definitions {
 			: null;
 	}
 
+	/** RPG graphics use a fixed frame layout. Checking a definition never loads its image. */
+	public function getRpgTileset(id:String) : Null<data.def.TilesetDef> {
+		var key = id.toLowerCase();
+		var td:Null<data.def.TilesetDef> = null;
+		for(candidate in tilesets)
+			if( candidate.identifier?.toLowerCase()==key ) {
+				if( td!=null ) return null; // ambiguous role, also rejected by the runtime
+				td = candidate;
+			}
+		if( td==null || td.relPath==null || td.padding!=0 || td.spacing!=0 ) return null;
+		return switch key {
+			case "actors" if( td.tileGridSize==16 && td.pxWid==1536 && td.pxHei==240 ): td;
+			case "portraits" if( td.tileGridSize==48 && td.pxWid==768 && td.pxHei==720 ): td;
+			case _: null;
+		}
+	}
+
+	static function isRpgAtlasId(id:String) {
+		return id!=null && switch id.toLowerCase() {
+			case "actors", "portraits": true;
+			case _: false;
+		}
+	}
+
 	public function isTilesetIdentifierUnique(id:String, ?exclude:data.def.TilesetDef) {
 		id = Project.cleanupIdentifier(id, _project.identifierStyle);
+		var role = isRpgAtlasId(id);
 		for(td in tilesets)
-			if( td.identifier==id && td!=exclude)
+			if( td!=exclude && (td.identifier==id || role && td.identifier?.toLowerCase()==id.toLowerCase()) )
 				return false;
 		return true;
 	}
 
 	public function autoRenameTilesetIdentifier(oldPath:Null<String>, td:data.def.TilesetDef) {
+		// Replacing an image must not disconnect the role from the database.
+		if( isRpgAtlasId(td.identifier) ) return;
 		var defIdReg = ~/^Tileset[0-9]*/g;
 		var oldFileName = oldPath==null ? null : Project.cleanupIdentifier(dn.FilePath.extractFileName(oldPath), _project.identifierStyle);
 		if( defIdReg.match(td.identifier) || oldFileName!=null && td.identifier.indexOf(oldFileName)>=0 ) {

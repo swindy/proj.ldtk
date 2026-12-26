@@ -253,12 +253,10 @@ class Editor extends Page {
 		});
 	}
 
-	public function eventAtlasUrl():Null<String> {
-		var atlas = project.defs.getTilesetDef(null,"Actors");
-		return rpg.EventUi.url(rpg.MapEvents.findAtlas({
-			path:project.workPath, settingsPath:project.filePath.full, projectIid:project.iid, settingsDir:Settings.getDir(),
-			atlasPath:atlas==null ? null : atlas.relPath
-		}));
+	public function rpgAtlasUrl(id:String):Null<String> {
+		var td = project.defs.getRpgTileset(id);
+		if( td==null || !td.ensureAtlasLoaded() ) return null;
+		return rpg.EventUi.url(project.makeAbsoluteFilePath(td.relPath));
 	}
 
 	function initUI() {
@@ -272,7 +270,7 @@ class Editor extends Page {
 		jMainPanel.find(".rpgEvents").click(_ -> {
 			saveForPlaytest(result -> switch result {
 				case Saved(path):
-					try rpg.EventLibrary.open(js.Browser.document,project.workPath,eventAtlasUrl())
+					try rpg.EventLibrary.open(js.Browser.document,project.workPath,rpgAtlasUrl)
 					catch(e:Dynamic) N.error(L.untranslated(StringTools.htmlEscape(Std.string(e))));
 				case _:
 			});

@@ -7,7 +7,7 @@ const {setTimeout:wait}=require('node:timers/promises')
 const assert=require('node:assert/strict')
 const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ldtkDatabase-'))
 const runtime=path.resolve(process.argv[2])
-const source=path.join(runtime,'Arts','Maps')
+const missing=process.argv.includes('--missing')
 const play=process.env.MAP_DB_PLAYTEST==='1'
 const profile=path.join(tmp,'runtime')
 if(play){
@@ -15,18 +15,8 @@ if(play){
   process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=0 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader'
 }
 const project=path.join(tmp,'map.ldtk')
-const database=path.join(tmp,'game','database.json')
-const read=file=>JSON.parse(fs.readFileSync(file,'utf8'))
-const data=read(path.join(source,'TunShiTianDi.ldtk'))
-const level=data.levels.find(l=>l.identifier==='place_127')
-if(level.externalRelPath)level.layerInstances=read(path.join(source,level.externalRelPath)).layerInstances
-level.externalRelPath=null
-data.levels=[level]
-data.externalLevels=false
-data.backupOnSave=false
-data.customCommands=[]
-fs.cpSync(path.join(source,'atlas'),path.join(tmp,'atlas'),{recursive:true})
-fs.writeFileSync(project,JSON.stringify(data))
+const database='game/database.json'
+const {data,read,checkImage}=require('./rpg-atlas-fixture.cjs')(runtime,project,missing)
 app.setPath('userData',tmp)
 const resources=path.join(tmp,'app')
 fs.mkdirSync(resources)
@@ -71,8 +61,16 @@ app.on('browser-window-created',(_,win)=>{
       await click(root+' [data-db-image="'+key+'"]')
       const picker='dialog.db-image-picker[open]'
       const target=picker+' [data-image-id="'+number+'"]'
-      if(await js('!!'+el(target)))await click(target)
+      const atlas=key==='portraitId'?'Portraits':'Actors'
+      if(!missing) {
+        await until('!!'+el(target))
+        assert.equal(await js('document.querySelectorAll("dialog.db-image-picker[open] [data-image-id]").length'),240)
+        checkImage(atlas,await js(el(target+' .db-image-sprite')+'.style.backgroundImage'))
+        await click(target)
+      }
       else {
+        assert.equal(await js('!!'+el(target)),false)
+        assert.ok((await js(el(picker+' .db-image-info')+'.textContent')).includes(atlas))
         await js(el(picker+' input')+'.value='+number)
         await click(picker+' [data-action="confirm-image"]')
       }
@@ -102,7 +100,7 @@ app.on('browser-window-created',(_,win)=>{
       await input('name','取消修改')
       await action('cancel')
       await closed()
-      assert.ok(!fs.existsSync(database),'cancel must not create database.json')
+      assert.equal(read(database),null,'cancel must not create database.json')
       await open()
       assert.equal(await js(field('name')+'.value'),originalName)
       console.log('PASS database cancel and reopen')
@@ -112,12 +110,13 @@ app.on('browser-window-created',(_,win)=>{
       await input('hp','0')
       await action('apply')
       await until('!!'+el(root+' .db-status.db-error'))
-      assert.ok(!fs.existsSync(database),'an invalid draft must not create a file')
+      assert.equal(read(database),null,'an invalid draft must not create a file')
       await input('hp','42')
       await input('description','守卫村口的先锋，擅长火计。')
       await image('portraitId',6)
       await image('characterId',17)
       await image('battlerId',17)
+      console.log(missing?'PASS missing RPG definitions ignore external images and allow ID input':'PASS all image pickers read registered ZIP images at custom paths')
       await tab('classes')
       await action('add')
       await input('name','先锋')
@@ -172,8 +171,10 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(saved.skills.length,1)
       assert.equal(saved.skills[0].name,'火计')
       assert.ok(saved.shops[0].items.includes(saved.items[0].id))
+      const extracted=path.join(tmp,'saved-database.json')
+      fs.writeFileSync(extracted,JSON.stringify(saved))
       const result=require('node:child_process').execFileSync('haxe',[
-        '-cp',path.join(runtime,'Game','src'),'-cp','tests/playtest','--run','DatabaseRuntimeTest',database
+        '-cp',path.join(runtime,'Game','src'),'-cp','tests/playtest','--run','DatabaseRuntimeTest',extracted
       ],{encoding:'utf8',windowsHide:true,timeout:20000})
       console.log(result.trim())
       await input('name','放弃本次修改')
@@ -198,7 +199,7 @@ app.on('browser-window-created',(_,win)=>{
       await until('!'+el('#mapEventDialog[open]'))
       await library('保存')
       await until('!'+el('#rpgEvents[open]'))
-      assert.equal(read(path.join(tmp,'game','events.json')).events[0].name,'公共问候')
+      assert.equal(read('game/events.json').events[0].name,'公共问候')
       assert.equal(await js(el(root+' [data-db-row="0"]')+'.lastChild.textContent'),'公共问候')
       console.log('PASS shared event library and page editor')
 
@@ -212,7 +213,7 @@ app.on('browser-window-created',(_,win)=>{
       await action('ok')
       await closed()
       await wait(500)
-      const hasNpc=()=>read(project).defs.entities.some(e=>e.identifier==='DatabaseNpc')
+      const hasNpc=()=>read().defs.entities.some(e=>e.identifier==='DatabaseNpc')
       for(let i=0;i<30&&!hasNpc();i++)await wait(100)
       assert.ok(hasNpc(),'the entity definition should persist in the LDtk project')
       assert.equal(read(database).actors[0].name,'虎卫')

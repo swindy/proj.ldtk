@@ -6,7 +6,7 @@ import rpg.EventUi.button;
 typedef DatabaseHost = {
 	final projectPath:Void->Null<String>;
 	final saveProject:(Bool->Void)->Void;
-	final atlas:Null<String>;
+	final atlas:String->Null<String>;
 	final tilesets:Array<Dynamic>;
 	final openTileset:Null<Int>->Void;
 	final close:Void->Void;

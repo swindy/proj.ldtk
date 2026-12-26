@@ -3,39 +3,9 @@ package rpg;
 import haxe.Json;
 import js.lib.Error;
 import js.lib.Promise;
-import js.node.Fs;
-import js.node.Path;
 
 /** Bind a grid cell to one event. The renderer owns all LDtk model mutations. */
 class MapEvents {
-	public static function findAtlas(o:Dynamic):Null<String> {
-		final dir = Path.dirname(o.path);
-		EventUi.prepareAtlas(o.path,
-			o.atlasPath!=null && o.atlasPath!="" ? o.atlasPath : "atlas/actors.png");
-		final paths:Array<String> = [];
-		if (o.atlasPath != null && o.atlasPath != "")
-			paths.push(Path.resolve(dir,o.atlasPath));
-		else {
-			paths.push(Path.join(dir,"atlas/actors.png"));
-			paths.push(js.Node.process.env["TUN_ACTORS"]);
-			if (o.settingsDir != null) {
-				final runtime = EventUi.asset("playtest.cjs").settings(o.settingsDir,o.projectIid,o.settingsPath ?? o.path).get();
-				if (runtime?.exe != null)
-					paths.push(Path.resolve(Path.dirname(runtime.exe),"../../../build/village/atlas/actors.png"));
-			}
-			paths.push(Path.resolve(EventUi.assetsDir(),"../../../TunShiTianDi.Godot/assets/resources/Rom/characters_walk.png"));
-		}
-		for (path in paths) {
-			if (path == null || path == "" || !Fs.existsSync(path) || !Fs.statSync(path).isFile()) continue;
-			final bytes = Fs.readFileSync(path);
-			if (bytes.length >= 24 && bytes.readUInt8(0) == 137 && bytes.readUInt8(1) == 80
-				&& bytes.readUInt8(2) == 78 && bytes.readUInt8(3) == 71
-				&& bytes.readUInt32BE(16) == 1536 && bytes.readUInt32BE(20) == 240)
-				return path;
-		}
-		return null;
-	}
-
 	static function uses(commands:Array<Dynamic>,id:String):Bool {
 		for (command in commands) {
 			if (command.type == "Common" && command.id == id) return true;
@@ -70,7 +40,6 @@ class MapEvents {
 		var data = Events.current(p);
 		var rows:Array<Dynamic> = o.rows;
 		final events:Array<Dynamic> = data.events;
-		final atlas = findAtlas(o);
 		final original:Dynamic = Lambda.find(rows,r -> r.iid == iid);
 		final direct:String = Events.field(original,"eventId");
 		final hasField = direct != null && direct != "";
@@ -96,7 +65,6 @@ class MapEvents {
 			};
 		}
 
-		var copiedAtlas = false;
 		function persist(draft:Dynamic):Promise<Bool> {
 			// Session errors are promise rejections, including validation before the first write.
 			return Promise.resolve(true).then(_ -> {
@@ -129,23 +97,10 @@ class MapEvents {
 				}
 
 				final staged = Events.stage(p,next,updated);
-				var importPath:Null<String> = null;
 				return Promise.resolve(true).then(_ -> {
-					if (atlas != null && o.atlasPath == null && draft != null
-						&& Lambda.exists((draft.pages:Array<Dynamic>),page -> page.graphic != null)) {
-						importPath = "atlas/actors.png";
-						final dest = Path.resolve(Path.dirname(p),importPath);
-						if (atlas != dest && !copiedAtlas) {
-							Fs.mkdirSync(Path.dirname(dest),cast {recursive:true});
-							final fs = js.Lib.require("node:fs");
-							fs.copyFileSync(atlas,dest,fs.constants.COPYFILE_EXCL);
-							copiedAtlas = true;
-						}
-					}
-					return (o.persist(iid,action,importPath):Promise<Bool>);
+					return (o.persist(iid,action):Promise<Bool>);
 				}).then(_ -> {
 					// The map now contains the new IID. Retain it even if the final rename fails.
-					if (importPath != null) o.atlasPath = importPath;
 					data = next;
 					rows = updated;
 					staged.commit();
@@ -158,7 +113,7 @@ class MapEvents {
 		}
 		return {
 			event:event, db:Events.database(p), events:events, rows:rows,
-			level:o.level, x:o.x, y:o.y, legacy:legacy, atlas:EventUi.url(atlas),
+			level:o.level, x:o.x, y:o.y, legacy:legacy, atlas:o.atlas,
 			existing:template != null || original != null && !legacy,
 			save:persist, remove:() -> persist(null), onClose:o.onClose
 		};

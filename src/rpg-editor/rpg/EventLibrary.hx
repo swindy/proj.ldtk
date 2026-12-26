@@ -76,12 +76,12 @@ class EventLibrary {
 		Reflect.setField(data.bindings,npc.iid,event.id);
 	}
 
-	public static function open(doc:js.html.Document,p:String,?atlas:String,?onSaved:Void->Void,index=0) {
+	public static function open(doc:js.html.Document,p:String,atlas:String->Null<String>,?onSaved:Void->Void,index=0) {
 		var lib = new EventLibrary(p);
 		lib.show(doc,atlas,onSaved,index);
 	}
 
-	function show(doc:js.html.Document,atlas:Null<String>,onSaved:Null<Void->Void>,index:Int) {
+	function show(doc:js.html.Document,atlas:String->Null<String>,onSaved:Null<Void->Void>,index:Int) {
 		var rows = Events.entities(path);
 		var db = Events.database(path);
 		var dialog = node(doc.body,"dialog");

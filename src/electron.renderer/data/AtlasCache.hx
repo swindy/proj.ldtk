@@ -58,6 +58,12 @@ class AtlasCache {
 			}
 			var preview = ui.Modal.getFirst(ui.modal.panel.EditTilesetDefs)?.curTd?.relPath;
 			if( preview!=null ) paths.set(preview,true);
+			// The database panel is a DOM form. Its file URLs are outside the Heaps scene.
+			if( js.Browser.document.querySelector("#rpgDatabase .db-images")!=null )
+				for(id in ["Actors","Portraits"]) {
+					var path = project.defs.getRpgTileset(id)?.relPath;
+					if( path!=null ) paths.set(path,true);
+				}
 		}
 		return paths;
 	}

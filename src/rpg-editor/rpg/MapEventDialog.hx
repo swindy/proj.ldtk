@@ -287,7 +287,11 @@ class MapEventDialog {
 		});
 	}
 
-	function graphic(parent:Element, characterId:Int, direction:String, scale:Int) {
+	function actorsUrl():Null<String> {
+		return options.atlas==null ? null : options.atlas("Actors");
+	}
+
+	function graphic(parent:Element, url:String, characterId:Int, direction:String, scale:Int) {
 		final sprite = node(parent,"span","me-sprite");
 		final offset = switch direction {
 			case "up": 2;
@@ -297,7 +301,7 @@ class MapEventDialog {
 		final x = (characterId%16*96 + offset*16) * scale;
 		final y = Std.int(characterId/16)*16*scale;
 		sprite.style.width = sprite.style.height = 16*scale+"px";
-		sprite.style.backgroundImage = "url("+Json.stringify(options.atlas)+")";
+		sprite.style.backgroundImage = "url("+Json.stringify(url)+")";
 		sprite.style.backgroundSize = 1536*scale+"px "+240*scale+"px";
 		sprite.style.backgroundPosition = '-${x}px -${y}px';
 		if (direction == "left") sprite.style.transform = "scaleX(-1)";
@@ -307,7 +311,7 @@ class MapEventDialog {
 		final pop = popover("选择图像");
 		final dir = page.graphic?.direction ?? "down";
 		final strip = node(pop,"div","me-graphic-tools");
-		final hasAtlas = options.atlas != null && options.atlas != "";
+		final url = actorsUrl();
 		final cells:Array<ButtonElement> = [];
 		var orientation:SelectElement = null;
 
@@ -321,24 +325,34 @@ class MapEventDialog {
 		orientation = select(label,"graphicDirection",directions,dir,value -> {
 			for (i => b in cells) {
 				b.textContent = "";
-				graphic(b,i,value,2);
+				graphic(b,url,i,value,2);
 			}
-		},!hasAtlas);
+		});
 		final hint = node(strip,"span");
-		if (!hasAtlas) hint.textContent = "未配置 Actors 图集，将使用默认精灵。";
+		if (url==null) {
+			final id:InputElement = cast node(strip,"input");
+			id.type = "number";
+			id.min = "0";
+			id.max = "239";
+			id.required = true;
+			id.value = Std.string(page.graphic?.characterId ?? 0);
+			id.setAttribute("aria-label","角色编号");
+			button(strip,"choose-graphic","确定",() -> {
+				if (id.reportValidity()) choose(Std.int(id.valueAsNumber));
+			});
+			node(pop,"p",null,"请在工程图块集中配置 Actors（1536×240，网格 16），也可以直接输入 0–239 的角色编号。");
+			return;
+		}
 		final grid = node(pop,"div","me-characters");
-		for (i in 0...(hasAtlas ? 240 : 1)) {
+		for (i in 0...240) {
 			final b = button(grid,"choose-graphic","",() -> choose(i));
 			cells.push(b);
 			b.dataset.character = Std.string(i);
 			b.title = '角色 #$i';
 			b.setAttribute("aria-label",b.title);
 			b.setAttribute("aria-pressed",Std.string(page.graphic?.characterId == i));
-			if (hasAtlas) {
-				graphic(b,i,dir,2);
-				b.onmouseenter = b.onfocus = () -> { hint.textContent = b.title; };
-			}
-			else b.textContent = "默认精灵";
+			graphic(b,url,i,dir,2);
+			b.onmouseenter = b.onfocus = () -> { hint.textContent = b.title; };
 		}
 		final selected:Dynamic = grid.querySelector("[aria-pressed=true]");
 		selected?.scrollIntoView({block:"center"});
@@ -461,11 +475,12 @@ class MapEventDialog {
 		final view = button(box,"graphic","",() -> pickGraphic(page));
 		view.title = "选择事件图像";
 		final img = page.graphic;
-		if (img != null && options.atlas != null) {
-			graphic(view,img.characterId,img.direction,4);
+		final url = img!=null ? actorsUrl() : null;
+		if (url != null) {
+			graphic(view,url,img.characterId,img.direction,4);
 			view.title = "角色 #"+img.characterId+" · 点击更换";
 		}
-		else node(view,"span","me-empty",img != null ? "默认精灵" : "＋ 选择");
+		else node(view,"span","me-empty",img != null ? "角色 #"+img.characterId : "＋ 选择");
 		if (img != null) select(box,"direction",directions,img.direction,v -> change(() -> img.direction=v)).title = "初始朝向";
 
 		final movement:Movement = {type:"fixed",speed:3,frequency:3,route:[]};

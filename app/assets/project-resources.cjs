@@ -4,9 +4,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {createHash} = require('node:crypto')
 const entities = require('./project-entities.cjs')
+const atlases = require('./project-atlases.cjs')
 
 const sidecars = ['game/events.json','game/database.json']
-const rpgAtlases = ['atlas/actors.png','atlas/portraits.png']
 
 function json(bytes, name) {
   try {
@@ -117,8 +117,10 @@ function openArchive(zip, materialize = () => {}) {
     atlasNames.add(name)
     return name
   }
-  const main = zip.read(requireEntry(zip.project))
+  let main = zip.read(requireEntry(zip.project))
   const project = json(main, zip.project)
+  if (!zip.manifest?.rpgTilesets && atlases.adoptLegacy(project,name=>names.has(name)))
+    main = Buffer.from(JSON.stringify(project))
   // Atlas paths are validated now, but a layer referencing a tileset doesn't
   // require image pixels until the renderer or another consumer asks for them.
   const visit = projectPaths(project, resource, atlas)
@@ -139,7 +141,6 @@ function openArchive(zip, materialize = () => {}) {
     }
   }
   for (const name of sidecars) if (names.has(name)) resource(name)
-  for (const name of rpgAtlases) if (names.has(name)) atlas(name)
   if (names.has('game/database.json')) animations(zip.read('game/database.json'), resource)
   for (const key of ['hd2d', 'tilemap'])
     if (zip.manifest?.[key]) requireEntry(zip.manifest[key])
@@ -163,6 +164,7 @@ function openArchive(zip, materialize = () => {}) {
 function validateArchive(zip) {
   const archive = openArchive(zip)
   for (const iid of archive.headers.keys()) archive.readLevel(iid)
+  return archive
 }
 
 function collect(projectPath, options = {}) {
@@ -216,6 +218,9 @@ function collect(projectPath, options = {}) {
     return rel
   }
 
+  // Only converting an old project can adopt a local companion file. A mounted
+  // ZIP is self-contained and must not discover siblings on the host machine.
+  if (!previous) atlases.adoptLegacy(project,name=>locate(name))
   const visit = projectPaths(project, resource)
   for (const header of levels(project)) {
     const iid = header.iid ?? header.identifier
@@ -266,7 +271,7 @@ function collect(projectPath, options = {}) {
 
   // Sidecars owned by the RPG editor. Do not archive the whole parent directory
   // (it can contain unrelated projects, machine settings and LDtk backups).
-  for (const name of [...sidecars, ...rpgAtlases]) {
+  for (const name of sidecars) {
     const match = locate(name)
     if (match) resource(name, match)
   }
@@ -303,6 +308,7 @@ function collect(projectPath, options = {}) {
   }
   if (entries.has('baked/ldtk/ldtk-bundle.json')) manifest.hd2d = 'baked/ldtk/ldtk-bundle.json'
   if (entries.has('baked/place_127/manifest.json')) manifest.tilemap = 'baked/place_127/manifest.json'
+  if (atlases.roles.some(role=>entries.has(role.relPath))) manifest.rpgTilesets = true
   return {entries, manifest, main, copied, written}
 }
 

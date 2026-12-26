@@ -173,7 +173,8 @@ test('atlas definitions and layers stay cold until requested, then hit, release,
   assert.equal(fs.existsSync(local(atlas)),false)
   body.worldX = 20
   const copy = path.join(dir,'copy.ldtk')
-  active.save(copy,JSON.stringify({...project,levels:[body]}))
+  // Keep the migrated tileset definitions when updating only the level.
+  active.save(copy,JSON.stringify({...JSON.parse(storage.readMain(file)),levels:[body]}))
   active.save(copy)
   for (const name of images) assert.equal(fs.existsSync(local(name)),false)
   assert.deepEqual(active.atlasStats(),{reads:1,hits:1,released:1,resident:0})
@@ -224,6 +225,54 @@ test('release preserves new imports, changed pixels, failed saves and shared ima
   active.save(file)
   assert.equal(active.releaseAtlas(name),false)
   assert.equal(fs.readFileSync(local,'utf8'),'user changes')
+})
+
+test('legacy ZIP graphics become named tilesets without extraction, and removal stays effective',t=>{
+  const {dir,file,session,project}=fixture(t)
+  session.close()
+  project.defs.tilesets=[{uid:5,identifier:'Terrain',relPath:'terrain.png'}]
+  project.nextUid=5
+  const main='project.ldtk'
+  zip.pack(file,new Map([[main,JSON.stringify(project)],['terrain.png','tiles'],
+    ['atlas/actors.png','walk'],['atlas/portraits.png','faces']]),
+    {format:'ldtk-zip',version:1,project:main})
+  const active=mounted(t,file)
+  const data=JSON.parse(fs.readFileSync(active.workPath))
+  assert.deepEqual(data.defs.tilesets.slice(1).map(t=>[t.identifier,t.uid,t.tileGridSize,t.__cWid,t.__cHei]),[
+    ['Actors',6,16,96,15],['Portraits',7,48,16,15]
+  ])
+  assert.equal(data.nextUid,8)
+  assert.equal(active.atlasStats().reads,0)
+  assert.ok(!fs.existsSync(path.join(path.dirname(active.workPath),'atlas')))
+  active.save(file)
+  const exported=storage.exportJson(file,dir)
+  assert.deepEqual(JSON.parse(fs.readFileSync(exported)).defs,data.defs)
+  const saved=JSON.parse(fs.readFileSync(active.workPath))
+  saved.defs.tilesets.pop()
+  active.save(file,JSON.stringify(saved))
+  active.close()
+  const again=mounted(t,file)
+  assert.deepEqual(JSON.parse(fs.readFileSync(again.workPath)).defs,saved.defs)
+  assert.equal(again.hasAtlas('atlas/portraits.png'),false)
+})
+
+test('registered custom paths win over unrelated default files on import and after reopening',t=>{
+  const {dir,file,session,project}=fixture(t)
+  session.close()
+  fs.mkdirSync(path.join(dir,'atlas'))
+  for (const name of ['actors','portraits']) {
+    fs.writeFileSync(path.join(dir,'atlas',name+'.png'),'unrelated')
+    fs.writeFileSync(path.join(dir,name+'.png'),name)
+    project.defs.tilesets.push({identifier:name.toUpperCase(),relPath:name+'.png'})
+  }
+  storage.convert(path.join(dir,'custom.ldtk'),file,JSON.stringify(project))
+  const active=mounted(t,file)
+  assert.deepEqual(JSON.parse(fs.readFileSync(active.workPath)).defs,project.defs)
+  for (const name of ['actors','portraits']) {
+    assert.equal(active.hasAtlas('atlas/'+name+'.png'),false)
+    assert.equal(active.materializeAtlas(name+'.png'),true)
+    assert.equal(fs.readFileSync(path.join(path.dirname(active.workPath),name+'.png'),'utf8'),name)
+  }
 })
 
 test('a corrupt unused atlas is checked on demand and failed requests never populate the cache',t=>{

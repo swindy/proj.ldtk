@@ -91,12 +91,9 @@ class EditEntityDefs extends ui.modal.Panel {
 			var path = project.filePath.full;
 			return NT.fileExists(path) && !App.ME.isInAppDir(path,true) ? project.workPath : null;
 		}
-		// A missing atlas or invalid local playtest profile must not block native entity editing.
-		var atlas:Null<String> = null;
-		try atlas = editor.eventAtlasUrl() catch(e:Dynamic) LOG.add("database",Std.string(e));
 		database = new rpg.DatabaseEditor(jContent.get(0),initialCategory,{
 			projectPath:savedPath,
-			atlas:atlas,
+			atlas:editor.rpgAtlasUrl,
 			tilesets:[for( td in project.defs.tilesets ) {
 				id:td.uid, name:td.identifier, file:td.relPath,
 				size:td.pxWid+" × "+td.pxHei, grid:td.tileGridSize

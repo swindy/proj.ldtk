@@ -4,8 +4,6 @@ import js.html.ButtonElement;
 import js.html.DialogElement;
 import js.html.Element;
 import js.html.InputElement;
-import js.node.Fs;
-import js.node.Path;
 
 /** Database images are references to frames. Choosing one only changes the draft. */
 class DatabaseImages {
@@ -16,34 +14,12 @@ class DatabaseImages {
 		{key:"battlerId", label:"战斗图"}
 	];
 
-	static function portraits(path:String):Null<String> {
-		try EventUi.prepareAtlas(path,"atlas/portraits.png")
-		catch (_:Dynamic) return null;
-		final sources = [
-			Path.join(Path.dirname(path),"atlas/portraits.png"),
-			js.Node.process.env["TUN_PORTRAITS"],
-			Path.resolve(EventUi.assetsDir(),"../../../TunShiTianDi.Godot/assets/resources/Rom/characters_portraits.png")
-		];
-		for (file in sources) {
-			if (file == null || file == "") continue;
-			try {
-				if (!Fs.existsSync(file) || !Fs.statSync(file).isFile()) continue;
-				final data = Fs.readFileSync(file);
-				if (data.length >= 24 && data.readUInt16BE(0) == 0x8950 && data.readUInt16BE(2) == 0x4e47
-					&& data.readUInt32BE(16) == 768 && data.readUInt32BE(20) == 720)
-					return EventUi.url(file);
-			}
-			catch (_:Dynamic) {} // An unavailable optional atlas must not prevent editing IDs.
-		}
-		return null;
-	}
-
-	public static function render(parent:Dynamic, row:Dynamic, atlas:Null<String>, path:String, changed:Void->Void):Void {
+	public static function render(parent:Dynamic, row:Dynamic, atlas:String->Null<String>, changed:Void->Void):Void {
 		EventUi.styles(parent.ownerDocument,"database-images");
 		final box = EventUi.node(parent,"div","db-images");
 		for (field in fields) {
 			final key = field.key;
-			final source = key == "portraitId" ? portraits(path) : atlas;
+			final atlasId = key == "portraitId" ? "Portraits" : "Actors";
 			final tile:ButtonElement = EventUi.node(box,"button","db-image");
 			tile.type = "button";
 			tile.dataset.dbImage = key;
@@ -56,13 +32,14 @@ class DatabaseImages {
 				view.textContent = "";
 				value.textContent = id == null ? "" : "#"+id;
 				tile.title = "选择"+field.label+(id == null ? "" : " · #"+id);
-				if (source != null && id != null && id >= 0 && id < COUNT)
+				final source = id != null && id >= 0 && id < COUNT ? atlas(atlasId) : null;
+				if (source != null)
 					frame(view,key,source,id,true);
 				else
 					EventUi.node(view,"span","db-image-empty",id == null ? "＋ 选择" : "编号 "+id);
 			}
 			refresh();
-			tile.onclick = () -> pick(tile,key,field.label,source,Reflect.field(row,key),id -> {
+			tile.onclick = () -> pick(tile,key,field.label,atlas(atlasId),Reflect.field(row,key),id -> {
 				if (Reflect.field(row,key) == id) return;
 				Reflect.setField(row,key,id);
 				refresh();
@@ -123,7 +100,8 @@ class DatabaseImages {
 		};
 		EventUi.button(tools,"确定",confirm,"confirm","confirm-image");
 		if (url == null) {
-			EventUi.node(pop,"p","db-image-info","未找到图集，可输入 0–239 之间的编号。");
+			final spec = key=="portraitId" ? "Portraits（768×720，网格 48）" : "Actors（1536×240，网格 16）";
+			EventUi.node(pop,"p","db-image-info","请在工程图块集中配置 "+spec+"，也可以直接输入 0–239 的编号。");
 		}
 		else {
 			final grid = EventUi.node(pop,"div","db-image-grid");

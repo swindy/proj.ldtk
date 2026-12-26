@@ -23,10 +23,10 @@ function readMain(file) {
 }
 
 function extract(reader, root) {
-  resources.validateArchive(reader)
+  const archive = resources.validateArchive(reader)
   const paths = new Map()
   // Standalone LDtk expects the level directory to match the main file stem.
-  const project = JSON.parse(reader.read(reader.project))
+  const project = JSON.parse(archive.main)
   const levels = [...(project.levels || []), ...(project.worlds || []).flatMap(w => w.levels || [])]
   for (const [index,level] of levels.entries()) if (level.externalRelPath) {
     const dest = path.parse(reader.project).name + '/level-' + index + '.ldtkl'

@@ -144,7 +144,7 @@ class DatabaseForm {
 		number(line,"attackGrowth","攻击成长");
 	}
 
-	public function render(p:Dynamic,category:String,atlas:Null<String>) {
+	public function render(p:Dynamic,category:String,atlas:String->Null<String>) {
 		var left=node(p,"div","db-stack");
 		var right=node(p,"div","db-stack");
 		var base=section(left,"基本设置");
@@ -180,7 +180,7 @@ class DatabaseForm {
 				number(line,"initialLevel","初始等级",1,1,99);
 				number(line,"maxLevel","最高等级",99,1,99);
 				text(base,"description","简介",true);
-				DatabaseImages.render(section(left,"图像"),row,atlas,db.path,change);
+				DatabaseImages.render(section(left,"图像"),row,atlas,change);
 				var equip=section(left,"初始装备","db-equipment");
 				ref(equip,"weaponId","武器","weapons");
 				for( slot in [{key:"shieldId",label:"盾牌"},{key:"helmetId",label:"头盔"},{key:"armorId",label:"身体"},{key:"accessoryId",label:"饰品"}] )
@@ -220,7 +220,7 @@ class DatabaseForm {
 				number(base,"level","等级",1,1,99);
 				stats(left);
 				refs(section(right,"可用技能"),"skills","skills");
-				DatabaseImages.render(section(right,"图像"),row,atlas,db.path,change);
+				DatabaseImages.render(section(right,"图像"),row,atlas,change);
 			case "troops":
 				number(base,"chapter","章节",0,0,8);
 				flag(base,"siege","攻城战");

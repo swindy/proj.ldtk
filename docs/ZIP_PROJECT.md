@@ -43,6 +43,25 @@ ZIP32 使用 STORE 或 DEFLATE。编辑器上限为 65,534 个条目、单条目
 
 在图块集列表中右键选择“卸载图集缓存”可手动释放空闲图集，下次使用时会重新加载。若显示“使用中”，先切换预览和使用该图集的图层。卸载会释放对应的像素、纹理和切片缓存。未修改的 ZIP 图集临时副本也可移除。作为背景、文件字段或动画资源共用的文件可能提前解压并保留。新导入或尚未保存的修改会保留，原有 JSON 工程的源图片始终保留。
 
+### 英雄、敌人和事件的图集
+
+在 **Project Tilesets** 中选择或新建以下两个图块集。两张图都使用 8 位 RGB 或 RGBA 非隔行 PNG，间距和边距均为 0。
+
+| 图块集标识符 | 默认包内路径 | 图片尺寸 | 网格 | 编号对应内容 |
+| --- | --- | --- | --- | --- |
+| `Actors` | `atlas/actors.png` | 1536 × 240 | 16 × 16 | 每人横排 6 帧，战斗图取侧向帧 |
+| `Portraits` | `atlas/portraits.png` | 768 × 720 | 48 × 48 | 每人 1 张头像 |
+
+每行排 16 人，共 15 行。英雄和敌人数据中 `characterId`、`portraitId`、`battlerId` 分别保存 0–239 的行走图、头像、战斗图编号。可以在图块集面板重新选择文件。请保留两个标识符，大小写可随工程风格变化。编辑器和游戏按定义的 `relPath` 读取，允许自定义包内路径。缺失时编辑器会提示配置并保留编号，不会从环境变量、试玩目录或其他工程寻找图片。
+
+打开包含旧版默认路径图片的 ZIP 时，编辑器会为未登记的图片补齐图块集定义，下次保存时写入。转换旧 JSON 时也会检查工程自身的 `atlas/` 目录。带有 `rpgTilesets: true` 的清单表示已经完成迁移，删除注册后不会再自动补回。仅在使用图像时才解压和解码。
+
+若原工程依赖其他目录里的图片，可通过图块集面板导入，或在关闭工程后从编辑器仓库根目录运行以下一次性命令。它保留原文件备份，把两张图片注册并写入原位置的 ZIP 工程。已存在不同的同名资源或同名备份时会停止。
+
+```powershell
+node tools/import-rpg-atlases.cjs "地图.ldtk" "行走图.png" "头像.png" "地图.ldtk.bak"
+```
+
 ### 增量保存
 
 只序列化有改动的关卡。其余关卡直接复制原压缩数据，未打开关卡引用的资源也会保留。保存仍需在目标文件旁写出完整临时 ZIP，写入并同步成功后整体替换原文件，因此需要容纳新包的磁盘空间。独立保存数据库和事件时也会复用原关卡。若工程被其他进程改写，编辑器会停止保存以防覆盖。
@@ -55,7 +74,9 @@ ZIP32 使用 STORE 或 DEFLATE。编辑器上限为 65,534 个条目、单条目
 
 桌面游戏端在一次会话中保留 ZIP 目录及文件句柄，首次只按请求读取主工程、当前关卡及所需资源。换图时使用关卡 IID 查找目录，再读取目标条目。使用 HTTP 的 Web 端在服务器支持 Range 时按区间读取，否则先下载压缩包，再解压请求的条目。单关卡内部仍按完整 JSON 解析。
 
-LDtk 地图运行时按可见且有图块的图层读取地形图集，角色绘制使用的 `Actors` 图集单独持有。游戏按工程会话复用异步请求和已解码的像素，也采用 4 张、64 MiB 的默认上限。传送期间保留当前关卡和目标关卡所需的图集。成功切换后释放旧关卡的引用，传送失败时保留原地图。关闭会话会清空缓存。调试时可用 `window.__hd2d.atlasCache.stats()` 查看驻留路径、使用中的路径、字节数、读取、命中和淘汰次数，调用 `window.__hd2d.atlasCache.clearIdle()` 释放全部空闲图集。独立战役入口仍按原流程加载战役数据和 `assets.bin`。
+LDtk 地图运行时按可见且有图块的图层读取地形图集。普通试玩在显示人物时请求 `Actors`，在商店或战斗需要头像时请求 `Portraits`。完整战役的默认行走、战斗帧和头像也从当前工程按需读取。战役包中的 `campaign/assets.bin` 不再保留这两张图的副本。
+
+游戏按工程会话复用异步请求和已解码的像素，也采用 4 张、64 MiB 的默认上限。传送期间保留当前关卡和目标关卡所需的图集。成功切换后释放旧关卡的引用，传送失败时保留原地图。关闭会话会清空缓存。调试时可用 `window.__hd2d.atlasCache.stats()` 查看驻留路径、使用中的路径、字节数、读取、命中和淘汰次数，调用 `window.__hd2d.atlasCache.clearIdle()` 释放全部空闲图集。
 
 ## 验证
 
@@ -69,6 +90,8 @@ node tests/playtest/archive-cli.cjs
 node tests/playtest/archive-cli.cjs app/extraFiles/samples/WorldMap_Free_layout.ldtk --cache-only
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --cache-only
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --atlas-only
+app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/workspace-unity/proj.tun
+app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/workspace-unity/proj.tun --missing
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun D:/workspace-unity/proj.tun/Game/src-tauri/target/release/tun-game.exe
 ```
 
@@ -81,4 +104,5 @@ npm run build:win
 node tools/playtest-fixture.mjs
 node tools/test-ldtk-package.mjs --desktop
 npm run test:ldtk:game
+npm run test:campaign:project
 ```

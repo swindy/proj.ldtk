@@ -80,9 +80,9 @@ class MapEvents {
 			dirty = false;
 			marks.clear();
 			marks.removeChildren();
-			var atlas = editor.project.defs.getTilesetDef(null,"Actors");
+			var atlas = editor.project.defs.getRpgTileset("Actors");
 			var images:Dynamic = null;
-			if( atlas!=null && atlas.tileGridSize==SIZE ) {
+			if( atlas!=null ) {
 				try images = rpg.MapEvents.previews(editor.project.workPath)
 				catch(_) {} // An unreadable sidecar is reported on edit. Keep placement markers visible.
 			}
@@ -137,16 +137,15 @@ class MapEvents {
 				if( editable(e) && gridX(e)==cx && gridY(e)==cy && (target==null || e.def.identifier=="MapEvent") )
 					target = e;
 			var rows = entities(project);
-			var atlas = project.defs.getTilesetDef(null,"Actors");
 			opened = true;
 			rpg.MapEvents.open(js.Browser.document,{
-				path:project.workPath, settingsPath:project.filePath.full, projectIid:project.iid, settingsDir:Settings.getDir(),
+				path:project.workPath,
 				level:level.identifier, levelIid:level.iid, x:cx, y:cy, rows:rows,
 				iid:target==null ? project.generateUniqueId_UUID() : target.iid,
-				atlasPath:atlas==null ? null : atlas.relPath,
-				persist:(iid:String,action:String,atlasFile:String)->{
+				atlas:editor.rpgAtlasUrl,
+				persist:(iid:String,action:String)->{
 					if( project!=editor.project || level!=editor.curLevel ) throw "地图已切换，请重新打开事件";
-					return persist(iid,action,atlasFile,cx,cy);
+					return persist(iid,action,cx,cy);
 				},
 				onClose:()->{ opened = false; dirty = true; }
 			});
@@ -158,7 +157,7 @@ class MapEvents {
 	}
 
 	// The sidecar is already validated and staged. Undo in-memory additions if LDtk cannot save.
-	function persist(iid:String,action:String,atlasFile:Null<String>,cx:Int,cy:Int):Promise<Bool> {
+	function persist(iid:String,action:String,cx:Int,cy:Int):Promise<Bool> {
 		return new Promise((resolve,reject)->{
 			var p = editor.project, level = editor.curLevel;
 			var undo:Array<Void->Void> = [];
@@ -167,18 +166,9 @@ class MapEvents {
 				reject(error);
 			}
 			try {
-				if( action=="update" && atlasFile==null && !editor.needSaving ) {
+				if( action=="update" && !editor.needSaving ) {
 					resolve(true);
 					return;
-				}
-				if( atlasFile!=null && p.defs.getTilesetDef(null,"Actors")==null ) {
-					var td = p.defs.createTilesetDef();
-					undo.push(()->{ p.defs.removeTilesetDef(td); editor.ge.emit(TilesetDefRemoved(td)); });
-					td.identifier = "Actors";
-					td.tileGridSize = SIZE;
-					if( td.identifier!="Actors" || td.importAtlasImage(atlasFile)!=Ok ) throw "无法导入 Actors 图集";
-					p.defs.initFastAccesses();
-					editor.ge.emit(TilesetDefAdded(td));
 				}
 				if( action=="create" ) {
 					var ld = p.defs.getLayerDef("Events");

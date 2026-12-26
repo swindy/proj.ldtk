@@ -10,6 +10,21 @@ function setup(rows=[]){
   return {path:p,rows,settingsDir:dir,level:'Town',levelIid:'town',projectIid:'game',iid:'first',x:3,y:4}
 }
 
+test('event drafts defer actor reads, never import files, and preserve graphic IDs without an atlas',async t=>{
+  const o=setup()
+  t.after(()=>fs.rmSync(o.settingsDir,{recursive:true,force:true}))
+  const calls=[]
+  o.atlas=()=>assert.fail('drafts should not open an atlas')
+  o.persist=async(...args)=>calls.push(args)
+  const model=session(o)
+  assert.equal(model.atlas,o.atlas)
+  model.event.pages[0].graphic={characterId:17,direction:'left'}
+  await model.save(model.event)
+  assert.deepEqual(calls,[['first','create']])
+  assert.equal(fs.existsSync(path.join(o.settingsDir,'atlas')),false)
+  assert.deepEqual(previews(o.path).first,{tile:106,flip:true})
+})
+
 test('placement is staged, failed project save can be retried and apply is idempotent',async()=>{
   const o=setup()
   const calls=[]
