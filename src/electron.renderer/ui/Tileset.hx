@@ -29,6 +29,7 @@ class Tileset {
 
 	var saveUiState : Bool;
 	var viewFitted : Bool;
+	var targetColumns = 0;
 
 	public var displayWid(get,never) : Float;
 		inline function get_displayWid() return tilesetDef.pxWid*zoom;
@@ -97,7 +98,7 @@ class Tileset {
 		loadScrollPos();
 		renderSelection();
 		if( viewFitted )
-			fitView();
+			setViewFit(true);
 	}
 
 
@@ -106,15 +107,19 @@ class Tileset {
 	}
 
 	public inline function isViewFitted() return viewFitted;
-	public inline function setViewFit(v:Bool) {
+	public function setViewFit(v:Bool) {
 		viewFitted = v;
 		if( viewFitted ) {
 			if( saveUiState )
-				App.ME.settings.setUiStateBool(getUiStateId("fit"), viewFitted, Editor.ME.project);
-			fitView();
+				App.ME.settings.setUiStateBool(getUiStateId("fit"), true, Editor.ME.project);
+			targetColumns = getTargetColumnsPerRow();
+			applyColumnFit(targetColumns);
 		}
-		else if( saveUiState )
-			App.ME.settings.deleteUiState(getUiStateId("fit"), Editor.ME.project);
+		else {
+			tx = ty = null;
+			if( saveUiState )
+				App.ME.settings.deleteUiState(getUiStateId("fit"), Editor.ME.project);
+		}
 	}
 
 
@@ -135,6 +140,112 @@ class Tileset {
 		tx = null;
 		scrollY = 0;
 		ty = null;
+	}
+
+	public function getMaxColumnsPerRow() : Int {
+		return M.imax(1, tilesetDef.cWid);
+	}
+
+	public function getTargetColumnsPerRow() : Int {
+		if( targetColumns<=0 )
+			targetColumns = getColumnsPerRow();
+		return M.iclamp(targetColumns, 1, getMaxColumnsPerRow());
+	}
+
+	inline function getStride() : Float {
+		return tilesetDef.tileGridSize + tilesetDef.spacing;
+	}
+
+	/** Source pixel span from the left of the first tile to the right of the Nth tile **/
+	inline function getColumnSpanSource(n:Int) : Float {
+		if( n>=tilesetDef.cWid )
+			return tilesetDef.pxWid;
+		return M.fmax(1, (n-1)*getStride() + tilesetDef.tileGridSize);
+	}
+
+	inline function getMaxFirstColumn(n:Int) : Int {
+		return n>=tilesetDef.cWid ? 0 : M.imax(0, tilesetDef.cWid-n);
+	}
+
+	/** Aligns horizontal scroll to a whole column so no tile is partially cut on the sides **/
+	function getSnappedFitScrollX(rawX:Float) : Float {
+		var n = getTargetColumnsPerRow();
+		var stride = getStride();
+		if( stride<=0 || n>=tilesetDef.cWid )
+			return 0;
+		var firstCol = Math.round( ( rawX - tilesetDef.padding ) / stride );
+		firstCol = M.iclamp(firstCol, 0, getMaxFirstColumn(n));
+		return tilesetDef.padding + firstCol*stride;
+	}
+
+	/** Approximate number of atlas columns fitting in the current view width **/
+	public function getColumnsPerRow() : Int {
+		var vw = jTilesetWrapper.outerWidth();
+		var stride = getStride();
+		if( vw<=0 || zoom<=0 || stride<=0 )
+			return 1;
+
+		var maxC = getMaxColumnsPerRow();
+		var visibleWid = vw / zoom;
+		var best = M.iclamp(Math.round( ( visibleWid + tilesetDef.spacing ) / stride ), 1, maxC);
+		var bestDist = M.fabs( getColumnSpanSource(best) - visibleWid );
+
+		// Check neighbors to stay exact with column spans and partial last column
+		for( cand in [best-1, best+1] ) {
+			if( cand<1 || cand>maxC )
+				continue;
+			var dist = M.fabs( getColumnSpanSource(cand) - visibleWid );
+			if( dist<bestDist ) {
+				best = cand;
+				bestDist = dist;
+			}
+		}
+		return best;
+	}
+
+	public function getZoomForColumns(n:Int) : Float {
+		var vw = jTilesetWrapper.outerWidth();
+		if( vw<=0 || tilesetDef.pxWid<=0 )
+			return zoom;
+
+		n = M.iclamp(n, 1, getMaxColumnsPerRow());
+		return vw / getColumnSpanSource(n);
+	}
+
+	/** Fits exactly N whole columns per row inside the display width, keeping Fit mode active **/
+	function applyColumnFit(n:Int) {
+		var vw = jTilesetWrapper.outerWidth();
+		var vh = jTilesetWrapper.outerHeight();
+		if( vw<=0 || tilesetDef.pxWid<=0 )
+			return;
+
+		tx = ty = null;
+		var stride = getStride();
+		var firstCol = M.iclamp( Math.round( ( scrollX - tilesetDef.padding ) / stride ), 0, getMaxFirstColumn(n) );
+		var centerY = scrollY + vh/zoom*0.5;
+
+		zoom = getZoomForColumns(n);
+		var newVisHei = vh / zoom;
+
+		if( n>=tilesetDef.cWid )
+			scrollX = 0;
+		else
+			scrollX = tilesetDef.padding + firstCol*stride;
+
+		scrollY = M.fclamp( centerY - newVisHei*0.5, 0, M.fmax(0, tilesetDef.pxHei - newVisHei) );
+		saveScrollPos();
+	}
+
+	/** Adjusts tile size so N complete tiles fit per row within the visible area (enables Fit view) **/
+	public function setColumnsPerRow(n:Int) {
+		if( jTilesetWrapper.outerWidth()<=0 || tilesetDef.pxWid<=0 )
+			return;
+
+		targetColumns = M.iclamp(n, 1, getMaxColumnsPerRow());
+		if( !viewFitted )
+			setViewFit(true); // persists fit flag and calls applyColumnFit
+		else
+			applyColumnFit(targetColumns);
 	}
 
 	public function setSelectionMode(m:TilesetSelectionMode) {
@@ -250,7 +361,7 @@ class Tileset {
 		if( viewFitted )
 			zoom = v;
 		else
-			zoom = M.fclamp(v, 0.5, 6);
+			zoom = M.fclamp(v, 0.02, 4096);
 		jAtlas.css("zoom",zoom);
 		saveScrollPos();
 		return zoom;
@@ -365,20 +476,56 @@ class Tileset {
 	}
 
 	public function useOldTilesetPos(old:Tileset) {
+		zoom = old.zoom;
 		scrollX = old.scrollX;
 		scrollY = old.scrollY;
 		tx = old.tx;
 		ty = old.ty;
+		targetColumns = old.targetColumns;
 	}
 
 
 	public function focusOnSelection(instant=false) {
-		if( viewFitted )
-			return;
-
 		var tids = getSelectedTileIds();
 		if( tids.length==0 )
 			return;
+
+		if( viewFitted ) {
+			// Keep selection inside the fitted N columns and vertical bounds, aligned to whole columns
+			var stride = getStride();
+			var minCx = 999999, maxCx = -1, minCy = 999999, maxCy = -1;
+			for(tid in tids) {
+				minCx = M.imin(minCx, tilesetDef.getTileCx(tid));
+				maxCx = M.imax(maxCx, tilesetDef.getTileCx(tid));
+				minCy = M.imin(minCy, tilesetDef.getTileCy(tid));
+				maxCy = M.imax(maxCy, tilesetDef.getTileCy(tid));
+			}
+
+			var n = getTargetColumnsPerRow();
+			var firstCol = M.iclamp( Math.round( ( scrollX - tilesetDef.padding ) / stride ), 0, getMaxFirstColumn(n) );
+			if( minCx < firstCol )
+				firstCol = minCx;
+			else if( maxCx > firstCol + n - 1 )
+				firstCol = maxCx - n + 1;
+			firstCol = M.iclamp(firstCol, 0, getMaxFirstColumn(n));
+
+			var vh = jTilesetWrapper.outerHeight();
+			var visHei = vh / zoom;
+			var topY = tilesetDef.padding + minCy*stride;
+			var botY = tilesetDef.padding + maxCy*stride + tilesetDef.tileGridSize;
+			var targetY = scrollY;
+			if( topY < targetY )
+				targetY = topY;
+			else if( botY > targetY + visHei )
+				targetY = botY - visHei;
+			targetY = M.fclamp(targetY, 0, M.fmax(0, tilesetDef.pxHei - visHei));
+
+			tx = ty = null;
+			scrollX = n>=tilesetDef.cWid ? 0 : tilesetDef.padding + firstCol*stride;
+			scrollY = targetY;
+			saveScrollPos();
+			return;
+		}
 
 		var cx = 0.;
 		var cy = 0.;
@@ -559,12 +706,19 @@ class Tileset {
 
 	function scroll(newPageX:Float, newPageY:Float) {
 		var spd = 1.;
-
-		scrollX -= ( newPageX - dragStart.pageX ) / zoom * spd;
+		var dx = ( newPageX - dragStart.pageX ) / zoom * spd;
+		var dy = ( newPageY - dragStart.pageY ) / zoom * spd;
 		dragStart.pageX = newPageX;
-
-		scrollY -= ( newPageY - dragStart.pageY ) / zoom * spd;
 		dragStart.pageY = newPageY;
+
+		if( viewFitted ) {
+			scrollX = getSnappedFitScrollX( scrollX - dx );
+			scrollY = M.fclamp( scrollY - dy, 0, M.fmax(0, tilesetDef.pxHei - jTilesetWrapper.outerHeight()/zoom) );
+		}
+		else {
+			scrollX -= dx;
+			scrollY -= dy;
+		}
 	}
 
 	inline function isScrolling() {
@@ -687,8 +841,12 @@ class Tileset {
 
 		if( ev.deltaY!=0 ) {
 			ev.preventDefault();
-			if( viewFitted )
+			if( viewFitted ) {
+				// In Fit mode the wheel scrolls vertically through rows while columns stay fitted
+				tx = ty = null;
+				scrollY = M.fclamp( scrollY + ev.deltaY/zoom, 0, M.fmax(0, tilesetDef.pxHei - jTilesetWrapper.outerHeight()/zoom) );
 				return;
+			}
 
 			var oldLocalX = pageToLocalX(ev.pageX);
 			var oldLocalY = pageToLocalY(ev.pageY);
@@ -725,9 +883,6 @@ class Tileset {
 
 		if( ev.button==2 && ( selectMode==TileRect || selectMode==TileRectAndClose ) )
 			setSelectedTileIds([]);
-
-		if( ev.button==1 && viewFitted )
-			return;
 
 		// Start dragging
 		dragStart = {

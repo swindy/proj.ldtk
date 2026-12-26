@@ -41,7 +41,7 @@ class ToolPalette {
 
 		// Pop-out
 		jContent.mouseover( function(ev) {
-			if( needToPopOut() && !isPoppedOut && !Editor.ME.curTool.isRunning() )
+			if( needToPopOut() && !isPoppedOut && !Editor.ME.curTool.isRunning() && new J(ev.target).closest(".noPopOut").length==0 )
 				popOut();
 		});
 
