@@ -177,7 +177,54 @@ class Editor extends Page {
 		return ME!=null && !ME.destroyed;
 	}
 
+	var playtestBusy = false;
+	var playtestSession:Null<String>;
+
+	function onPlaytestExit(_:Dynamic,info:Dynamic) {
+		if( info.session==playtestSession ) {
+			playtestSession = null;
+			jMainPanel.find(".stopPlaytest").hide();
+		}
+	}
+
+	public function playtest(?callback:Dynamic->Void) {
+		if( playtestBusy || playtestSession!=null || curLevel==null ) return;
+		playtestBusy = true;
+		var target = curLevel;
+		var original = project;
+		function finish(result:Dynamic) {
+			playtestBusy = false;
+			if( callback!=null ) callback(result);
+		}
+		saveForPlaytest(result -> {
+			switch result {
+				case Cancelled: finish({status:"cancelled"});
+				case Failed: finish({status:"failed"});
+				case Saved(path):
+					if( destroyed || original!=project || project.getLevelAnywhere(target.iid)==null ) {
+						finish({status:"failed"});
+						return;
+					}
+					electron.renderer.IpcRenderer.invoke("playtest:start", {
+						project:path, iid:project.iid, level:target.identifier
+					}).then((data:Dynamic) -> {
+						playtestSession = data.session;
+						jMainPanel.find(".stopPlaytest").show();
+						finish(data);
+					}, error -> {
+						N.error(L.untranslated(StringTools.htmlEscape(Std.string(error))));
+						finish({status:"failed", message:Std.string(error)});
+					});
+			}
+		});
+	}
+
 	function initUI() {
+		electron.renderer.IpcRenderer.on("playtest:exit", onPlaytestExit);
+		jMainPanel.find(".startPlaytest").click(_ -> playtest());
+		jMainPanel.find(".stopPlaytest").hide().click(_ -> {
+			electron.renderer.IpcRenderer.invoke("playtest:stop");
+		});
 		jMouseCoords = App.ME.jBody.find("xml.mouseCoords").clone().children().first();
 		App.ME.jBody.append(jMouseCoords);
 
@@ -579,6 +626,8 @@ class Editor extends Page {
 		super.onKeyPress(keyCode);
 
 		switch keyCode {
+			case K.F6 if( !hasInputFocus() ): playtest();
+
 			// Select layers (numbers 1-9-0)
 			case k if( k>=48 && k<=57 && !hasInputFocus() ):
 				var idx = k==48 ? 9 : k-49;
@@ -3827,6 +3876,9 @@ class Editor extends Page {
 	}
 
 	override function onDispose() {
+		electron.renderer.IpcRenderer.removeListener("playtest:exit", onPlaytestExit);
+		if( playtestBusy || playtestSession!=null )
+			electron.renderer.IpcRenderer.invoke("playtest:stop");
 		super.onDispose();
 
 		watcher = null;

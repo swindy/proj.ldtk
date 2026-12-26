@@ -1,6 +1,6 @@
 # LDtk × Three.js 主循环实施清单
 
-[设计文档](rpg-runtime-design.md) · 下一步 **P1.5**，共 37 项功能和 3 项 CLI 任务。使用 Markdown 的 `[ ]` 代表待办，`[x]` 代表已验证。按清单顺序逐条实施，每项独立提交。地图绘制工具不在本轮范围内。
+[设计文档](rpg-runtime-design.md) · 下一步 **CLI.2**，共 37 项功能和 3 项 CLI 任务。使用 Markdown 的 `[ ]` 代表待办，`[x]` 代表已验证。按清单顺序逐条实施，每项独立提交。地图绘制工具不在本轮范围内。
 
 ## 执行与自动提交约定
 
@@ -24,7 +24,7 @@
 - [x] P1.3 R 接入 Tauri 桌面启动请求和受限文件读取。验证无参数启动不变，指定主文件可解析外部关卡和 PNG，缺失文件、越界路径和未知关卡均报错。
 - [x] CLI.1 R 按设计第 2 节实现 --ldtk-playtest 请求读取和 map-load 用例，写入 runtime.json。验证真实窗口加载指定关卡，错误版本、文件缺失和未知用例返回约定错误码。
 - [x] P1.4 E 主进程增加 PlaytestProcess。验证带空格与中文的路径、EXE 缺失、进程异常及重复操作。只管理自己创建的实例。
-- [ ] P1.5 E 添加试玩按钮、F6 与停止。保存后按 IID 解析 identifier，向独立 tun-game.exe 传递启动请求。连续按键不重复打开，关闭后可重启，LDtk 保持可操作。
+- [x] P1.5 E 添加试玩按钮、F6 与停止。保存后按 IID 解析 identifier，向独立 tun-game.exe 传递启动请求。连续按键不重复打开，关闭后可重启，LDtk 保持可操作。
 - [ ] CLI.2 E 实现 --test-case validate 和 playtest，复用项目加载、保存及启动入口。验证隔离副本、中文路径、校验失败不启动、取消和超时均可追踪，editor.json 与进程结果一致。
 - [ ] P1.6 E 用地图副本修改一格后 F6。确认窗口展示本次改动和正确关卡，地图改动无需重新构建，取消保存不启动。此阶段只验收地图预览。
 
@@ -107,3 +107,5 @@
 - CLI.1 R 743efd7。npm test、build:win、verify-playtest.mjs 通过，place_127 首帧 4 次绘制，错误版本、缺失工程、未知用例退出码 2/3/2。
 
 - P1.4 双端 debug、SaveTest 和 Node 回归通过。模拟子进程验证中文空格路径、重复启动、只关闭自有实例、异常退出及程序缺失。
+
+- P1.5 debug 编译、保存和进程测试通过。Electron 运行 tests/playtest/window.cjs，使用隔离 place_127 副本连续按 F6，真实 Tauri 窗口报告 ready，停止后按钮重启及再次停止通过。
