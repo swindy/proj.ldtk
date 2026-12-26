@@ -8,6 +8,12 @@ const assert=require('node:assert/strict')
 const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ldtkDatabase-'))
 const runtime=path.resolve(process.argv[2])
 const source=path.join(runtime,'Arts','Maps')
+const play=process.env.MAP_DB_PLAYTEST==='1'
+const profile=path.join(tmp,'runtime')
+if(play){
+  process.env.WEBVIEW2_USER_DATA_FOLDER=profile
+  process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=0 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader'
+}
 const project=path.join(tmp,'map.ldtk')
 const database=path.join(tmp,'game','database.json')
 const read=file=>JSON.parse(fs.readFileSync(file,'utf8'))
@@ -28,6 +34,11 @@ for(const name of ['assets','extraFiles','node_modules'])
   fs.symlinkSync(path.resolve('app',name),path.join(resources,name),'junction')
 app.getAppPath=()=>resources
 process.argv=[process.execPath,project]
+if(play){
+  const {settings}=require('../../app/assets/playtest.cjs')
+  settings(path.join(resources,'settings'),data.iid,project).set(
+    path.join(runtime,'Game/src-tauri/target/release/tun-game.exe'),tmp)
+}
 
 app.on('browser-window-created',(_,win)=>{
   const view=win.webContents
@@ -219,9 +230,21 @@ app.on('browser-window-created',(_,win)=>{
       await action('cancel')
       await closed()
       console.log('PASS shortcut E and layout at width',layout[0])
+      if(play){
+        await wait(600)
+        win.focus()
+        for(const type of ['keyDown','keyUp'])view.sendInputEvent({type,keyCode:'F6'})
+        await until('document.querySelector(".stopPlaytest").style.display!=="none"')
+        require('node:child_process').execFileSync('node',[
+          'tests/playtest/walk.mjs',profile,'database',data.iid,String(saved.gold)
+        ],{timeout:25000,stdio:'inherit',windowsHide:true})
+        await click('.stopPlaytest')
+        await until('document.querySelector(".stopPlaytest").style.display==="none"')
+      }
       app.exit(0)
     }catch(error){
       console.log(tmp,error)
+      if(play)await js('require("electron").ipcRenderer.invoke("playtest:stop")')
       app.exit(1)
     }
   })

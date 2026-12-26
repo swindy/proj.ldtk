@@ -185,6 +185,8 @@
 
 - P8.6 npm run compile、双 debug 编译、4 条 SaveTest 和 19 项 Node 测试通过。database.cjs 在临时工程中通过取消与应用、18 个分类、选图及关联字段、公共事件编辑、实体创建保存、E 快捷键和 900 px 宽窗口回归。DatabaseRuntimeTest.hx 用 R 当前 Game/src 直接加载结果，确认 37 金币、42 生命、火计和商店库存。
 
+- P8.6 独立窗口回归通过。设置 MAP_DB_PLAYTEST=1 运行 database.cjs，在数据库「系统 1」中将初始金币改为 37，应用后按 F6。tun-game.exe 进入 place_127，初始队伍为 hero，实测金币 37，停止试玩成功。
+
 - P9.1 R 741760e。npm test、build:win 通过。verify-save 两次启动同一隔离 WebView2 配置，K 保存、L 读取，核对钥匙、已开箱、开关、正式档隔离和旧版/损坏档保护。
 
 - P9.2 R 0c3de5e。npm test、build:win 通过。F9 面板开关和地图、事件、变量字段通过。production feature 构建拒绝三类测试参数，退出码 2。恢复开发用窗口构建。

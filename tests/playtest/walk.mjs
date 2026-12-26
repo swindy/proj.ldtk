@@ -48,7 +48,12 @@ async function arrive(id){
   }
   throw Error('Cannot arrive '+id+' '+JSON.stringify(await snapshot())+' '+await q('document.body.dataset.hud'))
 }
-if(phase==='map-event'){
+if(phase==='database'){
+  const now=await arrive('place_127')
+  assert.deepEqual(now.inventory.party,['hero'])
+  assert.equal(now.inventory.gold,Number(process.argv[5]))
+  console.log('PASS F6 game received database gold',now.inventory.gold)
+} else if(phase==='map-event'){
   const now=await arrive('place_127')
   assert.deepEqual([now.x,now.y],process.argv.slice(5).map(Number))
   assert.ok(now.actors.some(a=>a.kind==='MapEvent'))

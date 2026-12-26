@@ -192,7 +192,7 @@ app/node_modules/electron/dist/electron.exe tests/playtest/village.cjs D:/worksp
 app/node_modules/electron/dist/electron.exe tests/playtest/window.cjs D:/workspace-unity/proj.tun
 ```
 
-database.cjs 另用临时工程验证数据库操作，然后调用 R 的 Game/src/game/Database.hx 加载保存结果并初始化队伍。设置 MAP_DB_CAPTURE 为本地 PNG 绝对路径可以保存角色、实体和窄窗口截图。
+database.cjs 另用临时工程验证数据库操作，然后调用 R 的 Game/src/game/Database.hx 加载保存结果并初始化队伍。设置 MAP_DB_CAPTURE 为本地 PNG 绝对路径可以保存角色、实体和窄窗口截图。设置 MAP_DB_PLAYTEST=1 会在编辑后按 F6 启动开发版 tun-game.exe，检查独立窗口里的队伍和初始金币。
 
 单独回归地图事件时，先确保 LDtk 主进程和渲染进程均按 debug 编译，二者需使用相同的设置目录。在 R 的 Game 目录运行 `haxe -cp src -cp test-src --run MapEventTest` 并构建开发窗口。回到 E 根目录执行以下命令。设置 MAP_EVENT_EXTERNAL=1 可测试外部关卡，两种模式都使用临时地图、配置和 WebView2 用户目录。
 
