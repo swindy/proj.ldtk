@@ -23,6 +23,25 @@ class EditProject extends ui.modal.Panel {
 		});
 		linkToButton("button.editProject");
 
+		var runtime:Dynamic = js.Syntax.code("require('./playtest.cjs')").settings(Settings.getDir(), project.iid, project.filePath.full);
+		var exe = jContent.find(".runtimeExe");
+		var root = jContent.find(".runtimeRoot");
+		var status = jContent.find(".runtimeStatus");
+		try {
+			var config = runtime.get();
+			if( config!=null ) {
+				exe.val(config.exe);
+				root.val(config.root);
+			}
+			else root.val(project.getProjectDir());
+		} catch(e:Dynamic) status.text(Std.string(e));
+		jContent.find(".runtimeApply").click(_->{
+			try {
+				runtime.set(exe.val(), root.val());
+				status.text("已保存到本机");
+			} catch(e:Dynamic) status.text(Std.string(e));
+		});
+
 		showAdvanced = project.hasAnyFlag(allAdvancedOptions);
 
 		var jSave = jContent.find("button.save").click( function(ev) {
