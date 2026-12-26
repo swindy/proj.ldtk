@@ -1,9 +1,7 @@
 'use strict'
 
-const fs = require('node:fs')
-const path = require('node:path')
+const ui = require('./event-ui.cjs')
 const commands = require('./map-command-list.cjs')
-const css = fs.readFileSync(path.join(__dirname,'map-event-dialog.css'),'utf8')
 const directions = {down:'下', left:'左', right:'右', up:'上'}
 const arrows = {up:'↑', down:'↓', left:'←', right:'→'}
 const triggers = {
@@ -23,8 +21,18 @@ function node(parent,tag,className,text) {
   parent.appendChild(el)
   return el
 }
+const buttonColors = {
+  ok:'confirm', 'save-route':'confirm', 'new-page':'blue', apply:'blue',
+  delete:'red', 'confirm-delete':'red', 'delete-page':'red',
+  'move-page-left':'dark', 'move-page-right':'dark'
+}
+const buttonIcons = {
+  'new-page':'add', 'copy-page':'copy', 'paste-page':'paste', 'delete-page':'delete',
+  'clear-page':'clear', delete:'delete', ok:'save'
+}
 function button(parent,action,text,fn,disabled=false) {
-  const b = node(parent,'button','',text)
+  const b = node(parent,'button',buttonColors[action] || 'gray',text)
+  if (buttonIcons[action]) ui.icon(b,buttonIcons[action])
   b.type = 'button'
   b.dataset.action = action
   b.disabled = disabled
@@ -58,9 +66,9 @@ function stopEditorInput(el) {
 }
 
 function open(doc,options) {
-  if (!doc.getElementById('mapEventStyle')) node(doc.head,'style','',css).id = 'mapEventStyle'
   const dialog = node(doc.body,'dialog')
   dialog.id = 'mapEventDialog'
+  ui.attach(dialog)
   dialog.setAttribute('aria-labelledby','mapEventTitle')
   stopEditorInput(dialog)
   const history = [], redo = []
@@ -148,7 +156,7 @@ function open(doc,options) {
   }
 
   function popover(title) {
-    const pop = node(dialog,'dialog','me-form me-popup')
+    const pop = node(dialog,'dialog','me-form me-popup event-window')
     stopEditorInput(pop)
     const bar = node(pop,'div','me-bar')
     node(bar,'strong','',title)
@@ -338,6 +346,7 @@ function open(doc,options) {
     const scroll=dialog.querySelector('.me-left')?.scrollTop || 0
     dialog.replaceChildren()
     const top=node(dialog,'div','me-bar me-form')
+    ui.icon(top,'entity')
     node(top,'strong','','事件编辑器').id='mapEventTitle'
     node(top,'span','me-location',options.level+'   ·   ('+options.x+', '+options.y+')')
     undoButton=button(top,'undo','↶',()=>undo(history,redo))

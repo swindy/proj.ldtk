@@ -3,6 +3,7 @@
 const fs=require('node:fs')
 const path=require('node:path')
 const {spec,tables}=require('./events.cjs')
+const ui=require('./event-ui.cjs')
 const css=fs.readFileSync(path.join(__dirname,'map-command-list.css'),'utf8')
 const names={
   ShowText:'显示文字',ShowChoices:'显示选项',SetSwitch:'开关操作',SetSelfSwitch:'独立开关操作',
@@ -25,6 +26,9 @@ function node(parent,tag,cls,text){
 }
 function button(parent,cls,label,fn){
   const b=node(parent,'button',cls,label)
+  const color={add:'blue',delete:'red',confirm:'confirm',up:'dark',down:'dark'}[cls]
+  b.classList.add(color||'gray')
+  if(cls==='add')ui.icon(b,'add')
   b.type='button'
   b.onclick=fn
   return b
@@ -69,11 +73,12 @@ function selector(parent,name,choices,value){
 // either child list. Nested commands are edited directly in the indented rows.
 function edit(doc,ctx,original,accept){
   const dialog=node(doc.body,'dialog','editor')
+  ui.attach(dialog)
   const form=node(dialog,'form')
   form.autocomplete='off'
   const title=original?'编辑指令':'添加指令'
   dialog.setAttribute('aria-label',title)
-  node(form,'div','heading',title)
+  ui.icon(node(form,'div','heading',title),'list')
   const field=(parent,title)=>{
     const label=node(parent,'label','field')
     node(label,'span',null,title)
@@ -291,7 +296,7 @@ function render(parent,commands,ctx){
       return entry
     })
   }
-  button(toolbar,'add','＋ 指令',()=>add(commands,commands.length)).title='在末尾添加指令'
+  button(toolbar,'add','指令',()=>add(commands,commands.length)).title='在末尾添加指令'
   const editButton=button(toolbar,'edit','编辑',modify)
   const copyButton=button(toolbar,'copy','复制',copy)
   const pasteButton=button(toolbar,'paste','粘贴',paste)

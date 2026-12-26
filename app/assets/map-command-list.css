@@ -1,157 +1,93 @@
 .map-commands-toolbar {
-	display: flex;
-	align-items: center;
-	gap: 3px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
 }
-.map-commands-toolbar button, .map-commands-footer button {
-	box-sizing: border-box;
-	width: auto;
-	height: 23px;
-	margin: 0;
-	padding: 0 6px;
-	border: 1px solid #98b1c9;
-	border-radius: 3px;
-	background: linear-gradient(#fff, #e0ebf5);
-	box-shadow: inset 0 -1px #d3e1ee;
-	color: #193b5a;
-	font: 12px "Microsoft YaHei UI", sans-serif;
-	text-shadow: none;
-	white-space: nowrap;
-}
+.map-commands-toolbar button { padding-inline: 8px }
 .map-commands-toolbar :is(.map-commands-up, .map-commands-down) {
-	width: 23px;
-	padding: 0;
-	font-size: 15px;
-}
-.map-commands-toolbar button:enabled:hover, .map-commands-footer button:hover {
-	border-color: #4084bf;
-	background: #eaf6ff;
-}
-.map-commands-toolbar button.map-commands-delete:enabled:hover {
-	color: #ad3434;
-	border-color: #cf8383;
-	background: #fff2f1;
-}
-.map-commands-toolbar button:disabled, .map-commands-toolbar button:disabled:hover {
-	color: #7f94a6;
-	background: #e3ebf3;
-	border-color: #c3d3e2;
-	box-shadow: none;
-	cursor: default;
+  width: 26px;
+  padding-inline: 0;
+  font-size: 15px;
 }
 .map-commands-list {
-	flex: 1;
-	min-height: 0;
-	min-width: 0;
-	border: 1px solid #9cb5cb;
-	overflow: auto;
-	overscroll-behavior: contain;
-	color: #20374e;
-	font: 13px/25px "Microsoft YaHei UI", sans-serif;
-	background: repeating-linear-gradient(#fff 0 25px, #edf3f9 25px 50px) local;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  border: 1px solid var(--bg-light);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-dark);
 }
 .map-commands-list > div {
-	box-sizing: border-box;
-	height: 25px;
-	display: flex;
-	align-items: center;
-	gap: 9px;
-	padding-right: 8px;
-	white-space: nowrap;
-	cursor: default;
+  box-sizing: border-box;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-right: 8px;
+  white-space: nowrap;
 }
-.map-commands-diamond { font-size: 11px; color: #416d99; }
-.map-commands-row b { color: #215884; font-weight: 600; }
-.map-commands-row[data-type="If"] b, .map-commands-branch { color: #77518c; }
-.map-commands-row[data-type="ShowText"] b { color: #187263; }
-.map-commands-summary { overflow: hidden; text-overflow: ellipsis; }
-.map-commands-row:hover, .map-commands-empty:hover { background: #e0effd; }
-.map-commands-row.is-selected { background: #c7e3ff; box-shadow: inset 3px 0 #3074b0; }
-.map-commands-list .map-commands-empty { cursor: pointer; }
+.map-commands-row {
+  background: var(--bg-med);
+  margin-bottom: 1px;
+  cursor: pointer;
+}
+.map-commands-diamond { font-size: 10px; color: var(--bg-lighter) }
+.map-commands-row b { color: var(--label); font-weight: normal }
+.map-commands-row[data-type=If] b, .map-commands-branch { color: #b19aff }
+.map-commands-row[data-type=ShowText] b { color: var(--help) }
+.map-commands-summary { overflow: hidden; text-overflow: ellipsis }
+.map-commands-row:not(.is-selected):hover, .map-commands-empty:hover {
+  outline: 2px solid #fffa;
+  outline-offset: -2px;
+}
+.map-commands-row.is-selected {
+  background: var(--accent);
+  color: black;
+  box-shadow: inset 0 0 2px #ffc;
+}
+.map-commands-list .is-selected :is(.map-commands-diamond,b) { color: inherit }
+.map-commands-row.is-selected b { font-weight: bold }
+.map-commands-empty { cursor: pointer }
 .map-commands-empty button.map-commands-append {
-	margin: 0;
-	padding: 0;
-	width: auto;
-	color: #507395;
-	background: none;
-	box-shadow: none;
-	font: inherit;
-	text-shadow: none;
-	white-space: pre;
+  padding: 0;
+  color: var(--label);
+  background: none;
+  box-shadow: none;
+  text-shadow: none;
+  white-space: pre;
 }
-.map-commands-empty:hover button.map-commands-append { color: #075f9e; }
-.map-commands-list:focus-visible, .map-commands-list button:focus-visible,
-.map-commands-toolbar button:focus-visible, .map-commands-footer button:focus-visible {
-	outline: 1px solid #397bb9;
-	outline-offset: -1px;
-}
-dialog.map-commands-editor {
-	box-sizing: border-box;
-	color-scheme: light;
-	-webkit-app-region: no-drag;
-	width: min(440px, 94vw);
-	max-height: 90vh;
-	margin: auto;
-	padding: 0;
-	overflow: auto;
-	border: 1px solid #8ba7be;
-	border-radius: 6px;
-	background: #eff5fb;
-	box-shadow: 0 14px 50px #132f5044;
-	color: #193b5a;
-	font: 13px/1.5 "Microsoft YaHei UI", sans-serif;
-}
-.map-commands-editor::backdrop { background: #0b284b40; }
-.map-commands-editor form { margin: 0; padding: 0; }
-.map-commands-heading {
-	padding: 10px 15px;
-	border-bottom: 1px solid #b3cada;
-	background: linear-gradient(#f4f9ff, #dae8f6);
-	font-size: 14px;
-	font-weight: 600;
-}
+.map-commands-empty:hover button.map-commands-append { color: var(--accent) }
+.map-commands-list:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px }
+
+dialog.map-commands-editor { width: min(460px, 94vw); max-height: 90vh }
+.map-commands-editor form { margin: 0; padding: 0 }
 .map-commands-field {
-	display: grid;
-	grid-template-columns: 80px minmax(0, 1fr);
-	margin: 12px 16px;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 10px;
+  margin: 14px 16px;
 }
-.map-commands-field > span { padding-top: 4px; }
-.map-commands-editor form :is(input, select, textarea) {
-	box-sizing: border-box;
-	width: 100%;
-	min-width: 0;
-	height: 29px;
-	border: 1px solid #9bb3ca;
-	border-radius: 3px;
-	background: #fff;
-	color: #182f46;
-	box-shadow: none;
-	padding: 3px 7px;
-	font: inherit;
-	user-select: text;
+.map-commands-field > span { padding-top: 5px; text-align: right; color: var(--label) }
+.map-commands-editor form :is(input, select, textarea) { height: 30px }
+.map-commands-editor form textarea { height: 120px; resize: vertical; line-height: 1.6 }
+.map-commands-editor .map-commands-picker input[type=search] {
+  margin: 0 16px 0 118px;
+  width: calc(100% - 134px);
 }
-.map-commands-editor form select:disabled { background: #e1ebf4; }
-.map-commands-editor form select option { color: #182f46; background: #fff; }
-.map-commands-editor form textarea { height: 120px; resize: vertical; }
-.map-commands-editor form :is(input, select, textarea):focus {
-	outline: none;
-	border-color: #387db9;
-	box-shadow: 0 0 0 2px #6aa5df33;
-}
-.map-commands-editor .map-commands-picker input[type="search"] {
-	margin: 0 16px 0 96px;
-	width: calc(100% - 112px);
-}
-.map-commands-picker .map-commands-field { margin-top: 5px; }
-.map-commands-hint { margin: 10px 16px; color: #526e88; font-size: 12px; }
+.map-commands-picker .map-commands-field { margin-top: 5px }
+.map-commands-hint { margin: 10px 16px; color: var(--help); font-size: 12px }
 .map-commands-footer {
-	display: flex;
-	justify-content: flex-end;
-	gap: 8px;
-	padding: 10px 16px;
-	margin-top: 14px;
-	background: #e4eef8;
-	border-top: 1px solid #c4d6e6;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 16px;
 }
-.map-commands-footer button { min-width: 76px; height: 28px; font-size: 13px; }
-.map-commands-footer .map-commands-confirm { border-color: #3f7fbb; color: #124f86; }
+.map-commands-footer button { min-width: 86px; height: 30px }
+.map-commands-footer button.confirm { min-width: 116px }
+
+@media (max-width: 900px) {
+  .map-commands-toolbar button { padding-inline: 5px }
+  .map-commands-toolbar button > .icon { display: none }
+  .map-commands-toolbar :is(.map-commands-up, .map-commands-down) { width: 22px }
+}

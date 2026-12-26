@@ -1,4 +1,5 @@
 const api=require('./events.cjs')
+const ui=require('./event-ui.cjs')
 const clone=x=>JSON.parse(JSON.stringify(x))
 const page=()=>({trigger:'ActionButton',conditions:[],commands:[]})
 function model(p){
@@ -59,18 +60,21 @@ function open(doc,p){
   const dialog=doc.createElement('dialog')
   doc.body.append(dialog)
   dialog.id='rpgEvents'
-  dialog.style.cssText='width:min(920px,90vw);height:78vh;overflow:auto;color:#ddd;background:#202531;border:1px solid #607089;padding:18px;user-select:text'
+  ui.attach(dialog)
+  dialog.setAttribute('aria-label','事件库')
   for(const name of ['keydown','keyup','mousedown','wheel'])dialog.addEventListener(name,e=>e.stopPropagation())
   let index=0,current=0
   function node(parent,tag,text){
     const n=doc.createElement(tag)
     if(text!=null)n.textContent=text
-    n.style.cssText='margin:4px;padding:4px;max-width:100%'
+    if(tag==='input')n.type='text'
     parent.append(n)
     return n
   }
   function button(parent,label,fn){
     const b=node(parent,'button',label)
+    b.className=({'保存':'confirm','新建':'blue','删除':'red','删除事件':'red','＋ 指令':'blue','＋ 条件':'blue','＋ 页':'blue'})[label]||'gray'
+    if(label.startsWith('● '))b.setAttribute('aria-current','page')
     b.onclick=()=>{try{fn();render()}catch(e){doc.defaultView.alert(e.message)}}
   }
   function select(parent,options,value,fn){
@@ -135,7 +139,7 @@ function open(doc,p){
   function list(parent,arr,dict){
     arr.forEach((item,i)=>{
       const line=node(parent,'div')
-      line.style.borderLeft='3px solid #5c7aa4'
+      line.className='event-entry'
       actions(line,arr,i)
       params(line,item,dict)
     })
@@ -143,7 +147,11 @@ function open(doc,p){
   }
   function render(){
     dialog.replaceChildren()
+    const title=node(dialog,'div','事件库')
+    title.className='me-bar'
+    ui.icon(title,'list')
     const head=node(dialog,'div','事件')
+    head.className='event-actions'
     const all=m.data.events
     index=Math.max(0,Math.min(index,all.length-1))
     select(head,all.map((e,i)=>[i,e.name||e.id]),index,v=>{index=+v;current=0})
@@ -166,6 +174,7 @@ function open(doc,p){
     name.onchange=()=>m.change(()=>e.name=name.value)
     node(dialog,'small',e.id)
     const bind=node(dialog,'div','绑定实体')
+    bind.className='event-bindings'
     for(const r of rows){
       const label=node(bind,'label')
       const input=node(label,'input')
@@ -175,6 +184,7 @@ function open(doc,p){
       node(label,'span',r.level+' / '+r.__identifier+' '+r.__grid)
     }
     const bar=node(dialog,'div','事件页')
+    bar.className='event-pages'
     current=Math.min(current,e.pages.length-1)
     e.pages.forEach((_,i)=>button(bar,(i===current?'● ':'')+(i+1),()=>current=i))
     button(bar,'＋ 页',()=>m.change(()=>{current=e.pages.length;e.pages.push(page())}))
