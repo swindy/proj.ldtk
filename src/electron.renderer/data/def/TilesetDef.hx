@@ -723,7 +723,7 @@ class TilesetDef {
 				}
 			});
 
-		if( runImmediately ) {
+		if( runImmediately #if debug || Settings.testDir!=null #end ) {
 			for(op in ops)
 				op.cb();
 			if( onComplete!=null )

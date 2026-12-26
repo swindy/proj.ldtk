@@ -154,19 +154,46 @@ class App extends dn.Process {
 			#if debug
 			if( fixture!=null ) {
 				settings.v.lastKnownVersion = Const.getAppVersionStr();
+				js.Browser.window.addEventListener("error", (err:Dynamic)->{
+					IpcRenderer.invoke("playtest:result",{status:"failed",message:Std.string(err.message)+" "+Std.string(err.error?.stack).substr(0,450)});
+				});
 				loadProject(fixture.project, null, p -> {
 					if( p==null ) {
 						IpcRenderer.invoke("playtest:result", {status:"failed", message:"Load failed"});
 						return;
 					}
-					delayer.addS(()->{
+					var attempts=0;
+					function whenReady() {
+						if (++attempts>40) {
+							IpcRenderer.invoke("playtest:result",{status:"failed",message:[for(m in ui.Modal.ALL) Type.getClassName(Type.getClass(m))+' '+Reflect.field(m,'title')+' '+Std.string(Reflect.field(m,'state'))].join(',')+js.Browser.document.body.innerText.substr(-300)});
+							return;
+						}
+						if( page.Editor.ME.isLocked() ) {
+							js.Browser.window.setTimeout(whenReady,150);
+							return;
+						}
 						var level = p.getLevelAnywhere(null,fixture.levelIid);
 						if( level==null ) {
 							IpcRenderer.invoke("playtest:result",{status:"failed",message:"Missing level"});
 							return;
 						}
 						page.Editor.ME.selectLevel(level);
-						if( fixture.name=="validate" )
+						if( fixture.name=="npc-create" ) {
+							var layer=level.getLayerInstance(p.defs.getLayerDef("Entities"));
+							var npc=p.defs.getEntityDef("NPC");
+							var ei=layer.createEntityInstance(npc);
+							ei.x=64;
+							ei.y=48;
+							ei.getFieldInstance(npc.getFieldDef("characterId"),true).parseValue(0,"17");
+							ei.getFieldInstance(npc.getFieldDef("direction"),true).parseValue(0,"down");
+							level.invalidateJsonCache();
+							page.Editor.ME.saveForPlaytest(outcome -> switch outcome {
+								case Saved(file):
+									IpcRenderer.invoke("playtest:result",{status:"ready",level:level.identifier,file:file,entity:ei.iid});
+								case _: IpcRenderer.invoke("playtest:result",{status:"failed",message:Std.string(outcome)+" "+js.Browser.document.body.innerText.substr(-600)});
+							});
+						}
+						else if( fixture.name=="validate" )
 							IpcRenderer.invoke("playtest:result",{status:"ready", level:level.identifier});
 						else
 							page.Editor.ME.playtest(result -> {
@@ -174,7 +201,8 @@ class App extends dn.Process {
 									IpcRenderer.invoke("playtest:result",result);
 								});
 							});
-					},0.5);
+					}
+					js.Browser.window.setTimeout(whenReady,500);
 				});
 				return;
 			}
