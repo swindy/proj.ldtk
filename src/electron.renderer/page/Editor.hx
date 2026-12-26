@@ -2745,6 +2745,34 @@ class Editor extends Page {
 			App.ME.loadPage( ()->new Home(), true );
 	}
 
+	public function saveForPlaytest(done:PlaytestSave.SaveOutcome->Void, saveAs=false) {
+		if( isLocked() || project.isBackup() || ui.ProjectSaver.hasAny() ) {
+			done(Cancelled);
+			return;
+		}
+		var original = project;
+		var mustChoose = saveAs || !NT.fileExists(project.filePath.full) || App.ME.isInAppDir(project.filePath.full, true);
+		function choose(cb:Null<String>->Void) {
+			electron.renderer.IpcRenderer.invoke("saveAsDialog", {
+				defaultPath: original.getProjectDir(),
+				filters: [{ name:"LDtk", extensions:[Const.FILE_EXTENSION] }]
+			}).then(path -> cb(path), _ -> done(Failed));
+		}
+		PlaytestSave.run(mustChoose ? choose : null, (path, finish)->{
+			if( destroyed || project!=original || isLocked() ) {
+				finish(false);
+				return;
+			}
+			if( path!=null ) {
+				var old = project.getProjectDir();
+				project.filePath.parseFilePath(path);
+				project.remapAllRelativePaths(old, project.getProjectDir());
+				needSaving = true;
+			}
+			writeProject(finish);
+		}, ()->original.filePath.full, done);
+	}
+
 	public function onSave(saveAs=false, ?bypasses:Map<String,Bool>, ?onComplete:Void->Void) {
 		if( isLocked() )
 			return;
@@ -2799,7 +2827,12 @@ class Editor extends Page {
 			return;
 		}
 
-		// Save project
+		writeProject(success -> {
+			if( success && onComplete!=null ) onComplete();
+		});
+	}
+
+	function writeProject(finish:Bool->Void) {
 		new ui.ProjectSaver(this, project, (success)->{
 			if( !success )
 				N.error("Saving failed!");
@@ -2813,8 +2846,7 @@ class Editor extends Page {
 				updateTitle();
 			}
 
-			if( onComplete!=null )
-				onComplete();
+			finish(success);
 		});
 	}
 
