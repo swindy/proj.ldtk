@@ -1,6 +1,6 @@
 # LDtk × Three.js 主循环实施清单
 
-[设计文档](rpg-runtime-design.md) · 下一步 **P2.2**，共 37 项功能和 3 项 CLI 任务。使用 Markdown 的 `[ ]` 代表待办，`[x]` 代表已验证。按清单顺序逐条实施，每项独立提交。地图绘制工具不在本轮范围内。
+[设计文档](rpg-runtime-design.md) · 下一步 **P2.3**，共 37 项功能和 3 项 CLI 任务。使用 Markdown 的 `[ ]` 代表待办，`[x]` 代表已验证。按清单顺序逐条实施，每项独立提交。地图绘制工具不在本轮范围内。
 
 ## 执行与自动提交约定
 
@@ -31,7 +31,7 @@
 ## P2 运行时生命周期
 
 - [x] P2.1 R 在 Main 解析 PlaytestConfig，新增 normal、level 两种模式，校验坐标、朝向、目标地图。缺少试玩参数时默认桌面窗口行为保持不变，在 EXE 中回归外部关卡。
-- [ ] P2.2 R 提取 GameApplication、SceneManager 和固定步长 GameLoop。验证从 Boot 经过 Loading 进入标题或当前地图，暂停和失焦后不会补走或重复执行输入。
+- [x] P2.2 R 提取 GameApplication、SceneManager 和固定步长 GameLoop。验证从 Boot 经过 Loading 进入标题或当前地图，暂停和失焦后不会补走或重复执行输入。
 - [ ] P2.3 R 在首帧、加载错误和退出时上报会话状态，用会话回执和子进程退出事件更新状态。错误关卡不得报告 ready，旧会话不能覆盖新会话。
 - [ ] P2.4 E 连接 F5、F6、Shift+F6、Shift+F5 与状态显示。检查快捷键冲突、窗口手动关闭、加载超时、异常退出、重复试玩，验证不会影响其他独立游戏实例。
 
@@ -115,3 +115,5 @@
 - P1.6 隔离副本替换首格后 F6，WebView2 实测 16×16 像素等于目标且不同于旧格，4 次绘制。保存取消模拟、Node 测试、debug 与 npm run compile 均通过。
 
 - P2.1 R 028159a。npm test、build:win 通过。verify-playtest 覆盖两种模式、有效及越界出生点、非法朝向和未知关卡，test:win 回归通过。正常入口优先 place_127，显式指定的超限关卡仍报错。
+
+- P2.2 R de79b58。npm test、build:win 通过。LoopTest 验证启动、标题、地图、失焦恢复和 30/60/144 Hz 的一致性，桌面 map-load 通过。
