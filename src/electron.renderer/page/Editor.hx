@@ -223,6 +223,13 @@ class Editor extends Page {
 						finish({status:"failed"});
 						return;
 					}
+					try {
+						js.Syntax.code("require('./events.cjs').beforePlay({0})",path);
+					} catch(error:Dynamic) {
+						N.error(L.untranslated(StringTools.htmlEscape(Std.string(error))));
+						finish({status:"failed",message:Std.string(error)});
+						return;
+					}
 					electron.renderer.IpcRenderer.invoke("playtest:start", {
 						project:path, iid:project.iid, level:normal ? null : target.identifier,
 						mode:normal ? "normal" : "level", spawn:position, restart:playtestSession!=null

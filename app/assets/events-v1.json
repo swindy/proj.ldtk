@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "triggers": [
+    "ActionButton",
+    "PlayerTouch",
+    "Autorun",
+    "Parallel"
+  ],
+  "conditions": {
+    "SelfSwitch": {
+      "key": "string",
+      "value": "bool"
+    },
+    "Switch": {
+      "key": "string",
+      "value": "bool"
+    },
+    "Variable": {
+      "key": "string",
+      "value": "int"
+    },
+    "Item": {
+      "itemId": "string",
+      "amount": "int"
+    }
+  },
+  "commands": {
+    "ShowText": {
+      "text": "string"
+    },
+    "ShowChoices": {
+      "choices": "choices",
+      "key": "string"
+    },
+    "SetSwitch": {
+      "key": "string",
+      "value": "bool"
+    },
+    "SetSelfSwitch": {
+      "key": "string",
+      "value": "bool"
+    },
+    "SetVariable": {
+      "key": "string",
+      "value": "int"
+    },
+    "AddItem": {
+      "itemId": "string",
+      "amount": "int"
+    },
+    "Wait": {
+      "frames": "int"
+    },
+    "If": {
+      "condition": "condition",
+      "yes": "commands",
+      "no": "commands"
+    },
+    "Transfer": {
+      "levelIid": "string",
+      "entityIid": "string"
+    },
+    "Move": {
+      "direction": "direction"
+    },
+    "Sound": {
+      "hz": "int"
+    },
+    "Common": {
+      "id": "string"
+    }
+  }
+}
