@@ -37,6 +37,40 @@
 
 **当前边界**　Game/src-tauri/src/main.rs 启动默认窗口，tauri.conf.json 指向 desktop.html。现有测试覆盖桌面渲染和布局。指定外部工程、当前关卡、存档隔离和首帧回执仍需开发与独立验证。保留 desktop.html 单 Canvas 布局以及未传试玩参数时的现有启动行为。
 
+### 两端 CLI 约定（拟新增）
+
+按验收需要逐步增加，先打通启动和回执。命令示例为目标接口，当前版本尚不能执行。手工 F6 和自动化共用保存、校验、加载及启动逻辑。脚本只负责传参与断言。
+
+| 调用方 | 建议入口 | 观察结果 |
+|---|---|---|
+| LDtk 或独立测试 | `tun-game.exe --ldtk-playtest "<请求文件绝对路径>"` | 打开真实窗口，写入首帧状态，继续运行到用户关闭 |
+| Runtime 回归 | `tun-game.exe --ldtk-playtest "<请求文件绝对路径>" --test-case map-load` | 在测试构建中运行指定用例，输出结果后退出。后续按需加入 spawn、npc、transfer、save-load |
+| LDtk 回归 | `LDtk.exe --test-case validate --request "<请求文件绝对路径>"` | 编辑器加载隔离副本，验证目标关卡、外部文件、图集与实体引用。无需启动游戏 |
+| 两端联调 | `LDtk.exe --test-case playtest --request "<请求文件绝对路径>"` | 复用 F6 流程，等待子进程 ready，核对关卡及测试格，关闭本次实例并汇总结果 |
+
+**请求 v1**　每次调用创建独立临时目录，传入其中的 request.json。普通玩法使用 mode=normal，当前地图用 level，指定格时附加 spawn。示例坐标仅演示结构，测试时从夹具选择可走格。
+
+```json
+{
+  "version": 1,
+  "session": "run-001",
+  "project": "D:/workspace-unity/proj.tun/Arts/Maps/TunShiTianDi.ldtk",
+  "mode": "level",
+  "level": "place_127",
+  "spawn": {"x": 12, "y": 8, "direction": "down"}
+}
+```
+
+- 以 UTF-8 读写，坐标为左上原点的格索引，向右和向下递增。spawn 可省略，指定时 x 和 y 必须成对，朝向限 up、down、left、right。F5 省略 level 和 spawn。拒绝未知协议版本与未登记的测试名。
+- 窗口程序不依赖终端捕获标准输出。各端在本次临时目录内先写临时文件再原子改名为 runtime.json 或 editor.json。按 session 匹配，忽略旧结果。下例为首帧回执，后续验收按需增加地形采样值、实体 IID、位置及断言结果。
+
+```json
+{"version":1,"session":"run-001","status":"ready","level":"place_127","spawn":{"x":12,"y":8,"direction":"down"}}
+```
+
+- ready 表示在运行，自动化最终结果为 passed 或 failed。失败结果包含 code、message 和相关文件或实体。建议测试退出码为 0 通过、2 参数错误、3 加载失败、4 断言失败、5 超时。调用方默认等待 30 秒，超时或未收到匹配的最终结果即判失败，保存诊断文件。普通试玩收到 ready 后继续运行。
+- 测试仅允许预定义用例，自动修改限于隔离副本，存档使用独立命名空间。生产安装包不开放测试指令。既有 test:win 继续直接验证发布窗口，新增 CLI 用例独立执行。
+
 ## 3. 游戏运行与地图
 
 - **状态切换**　Boot → Loading → Title → NewGame 或 LoadGame → Map。直接试玩从 Loading 进入 Map。Map 可暂停进入 Dialogue、Menu、Battle，返回时恢复输入。Transfer 先验证目标与落点，再替换地图。失败保留原关和玩家。
