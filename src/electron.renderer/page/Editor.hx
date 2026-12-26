@@ -247,6 +247,15 @@ class Editor extends Page {
 
 	function initUI() {
 		electron.renderer.IpcRenderer.on("playtest:exit", onPlaytestExit);
+		jMainPanel.find(".startPlaytest").before('<button class="rpgEvents">事件</button>');
+		jMainPanel.find(".rpgEvents").click(_ -> {
+			saveForPlaytest(result -> switch result {
+				case Saved(path):
+					try js.Syntax.code("require('./event-editor.cjs').open(document,{0})",path)
+					catch(e:Dynamic) N.error(L.untranslated(StringTools.htmlEscape(Std.string(e))));
+				case _:
+			});
+		});
 		jMainPanel.find(".startPlaytest").click(_ -> playtest());
 		jMainPanel.find(".stopPlaytest").hide().click(_ -> {
 			electron.renderer.IpcRenderer.invoke("playtest:stop");

@@ -26,3 +26,18 @@ test('event save, reopen and failed save gate',{skip:!fs.existsSync(path.join(ru
   assert.throws(()=>events.save(other,data))
   assert.throws(()=>events.beforePlay(other))
 })
+
+test('event page copy, order, undo and reopen',()=>{
+  const {model}=require('../../app/assets/event-editor.cjs')
+  const p=fixture(),m=model(p),e=m.add()
+  e.pages.push({trigger:'PlayerTouch',commands:[],conditions:[]})
+  const other=m.add(e)
+  assert.notEqual(e.id,other.id)
+  m.move(e.pages,1,-1)
+  assert.equal(e.pages[0].trigger,'PlayerTouch')
+  assert.equal(other.pages[0].trigger,'ActionButton')
+  m.undo()
+  assert.equal(m.data.events[0].pages[0].trigger,'ActionButton')
+  m.save()
+  assert.deepEqual(model(p).data,m.data)
+})
