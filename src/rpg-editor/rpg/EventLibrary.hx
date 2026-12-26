@@ -76,12 +76,12 @@ class EventLibrary {
 		Reflect.setField(data.bindings,npc.iid,event.id);
 	}
 
-	public static function open(doc:js.html.Document,p:String,?atlas:String,?onSaved:Void->Void) {
+	public static function open(doc:js.html.Document,p:String,?atlas:String,?onSaved:Void->Void,index=0) {
 		var lib = new EventLibrary(p);
-		lib.show(doc,atlas,onSaved);
+		lib.show(doc,atlas,onSaved,index);
 	}
 
-	function show(doc:js.html.Document,atlas:Null<String>,onSaved:Null<Void->Void>) {
+	function show(doc:js.html.Document,atlas:Null<String>,onSaved:Null<Void->Void>,index:Int) {
 		var rows = Events.entities(path);
 		var db = Events.database(path);
 		var dialog = node(doc.body,"dialog");
@@ -89,7 +89,6 @@ class EventLibrary {
 		EventUi.attach(dialog);
 		EventUi.isolate(dialog);
 		dialog.setAttribute("aria-label","事件库");
-		var index = 0;
 		var status:Dynamic = null;
 		var render:Void->Void = null;
 		function action(parent:Dynamic,label:String,fn:Void->Void,cls="gray") {

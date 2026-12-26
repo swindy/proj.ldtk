@@ -302,7 +302,10 @@ class Editor extends Page {
 		});
 
 		jMainPanel.find("button.editEntities").click( function(_) {
-			App.ME.executeAppCommand(C_OpenEntityPanel);
+			if( ui.Modal.isOpen(ui.modal.panel.EditEntityDefs) )
+				ui.Modal.closeAll();
+			else
+				new ui.modal.panel.EditEntityDefs(null,"actors");
 		});
 
 		jMainPanel.find("button.editTilesets").click( function(_) {
@@ -1008,10 +1011,10 @@ class Editor extends Page {
 					new ui.modal.panel.EditLayerDefs();
 
 			case C_OpenEntityPanel:
-				if( ui.Modal.isOpen(ui.modal.panel.EditEntityDefs) )
-					ui.Modal.closeAll();
-				else
-					new ui.modal.panel.EditEntityDefs();
+				var panel = ui.Modal.getFirst(ui.modal.panel.EditEntityDefs);
+				if( panel==null ) new ui.modal.panel.EditEntityDefs();
+				else if( panel.database.category!="entities" ) panel.database.show("entities");
+				else ui.Modal.closeAll();
 
 			case C_OpenEnumPanel:
 				if( ui.Modal.isOpen(ui.modal.panel.EditEnumDefs) )

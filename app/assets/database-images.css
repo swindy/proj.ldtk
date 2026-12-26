@@ -1,0 +1,81 @@
+.db-view .db-images {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.db-view .db-images button.db-image {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  margin: 0;
+  background: none;
+  color: #c1cfeb;
+  font: inherit;
+  box-shadow: none;
+  text-shadow: none;
+}
+.db-image-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+.db-image-number {
+  font: 12px Roboto, sans-serif;
+  color: #ffcc00;
+}
+.db-image-view, .db-image-picker button.db-image-cell {
+  display: grid;
+  place-items: center;
+  background: repeating-conic-gradient(#252a33 0 25%, #1e2229 0 50%) 0 / 16px 16px;
+  box-shadow: inset 0 0 0 1px #545d73;
+}
+.db-image-view { height: 82px }
+.db-image-empty { font-size: 12px; color: #c1cfeb }
+.db-image-sprite { display: block; image-rendering: pixelated }
+.db-image:is(:hover,:focus-visible) .db-image-view,
+.db-image-grid button.db-image-cell:is(:hover,:focus-visible) {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+dialog.db-image-picker {
+  max-width: 94vw;
+  max-height: 92vh;
+  min-width: min(360px, 94vw);
+}
+.db-image-picker .db-image-tools, .db-image-picker label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.db-image-picker .db-image-tools { margin: 14px }
+.db-image-picker label { margin-left: auto; color: var(--label); white-space: nowrap }
+.db-image-picker label input[type=number] { width: 88px }
+.db-image-picker .db-image-info { margin: 14px; color: var(--label) }
+.db-image-grid {
+  --cell: 40px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, var(--cell));
+  /* Keep 16 atlas columns when space permits, including the scrollbar. */
+  width: min(calc(16 * (var(--cell) + 3px) + 12px), 94vw - 46px);
+  justify-content: center;
+  max-height: min(560px, 62vh);
+  padding: 0 16px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 3px;
+}
+.db-image-grid.db-image-faces { --cell: 54px }
+.db-image-picker button.db-image-cell {
+  width: var(--cell);
+  height: var(--cell);
+  padding: 0;
+  margin: 0;
+}
+.db-image-grid button.db-image-cell[aria-pressed=true] {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}

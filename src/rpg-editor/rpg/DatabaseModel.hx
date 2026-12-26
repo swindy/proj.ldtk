@@ -56,7 +56,8 @@ class DatabaseModel {
 	public function add(id:String,?source:Dynamic):Dynamic {
 		var list = rows(id);
 		var base = table(id);
-		if( StringTools.endsWith(base,"s") ) base = base.substr(0,base.length-1);
+		if( base=="classes" ) base="class";
+		else if( StringTools.endsWith(base,"s") ) base = base.substr(0,base.length-1);
 		var n = 1;
 		var key:String;
 		do key = base+"_"+StringTools.lpad(Std.string(n++),"0",3) while( Lambda.exists(list,r->r.id==key) );
@@ -68,7 +69,6 @@ class DatabaseModel {
 			case "skills": row.cost=0; row.power=1;
 			case "items": row.price=1;
 			case "shops": row.items=rows("items").length==0 ? [] : [rows("items")[0].id];
-			case "classes": row.level=1;
 			case "types": row.kind="element";
 			case "terms": row.value="";
 			case _:
@@ -92,7 +92,7 @@ class DatabaseModel {
 			for( i in 0...list.length ) {
 				var r = list[i];
 				var at = c.label+" 第 "+(i+1)+" 条";
-				if( !Std.isOfType(r.id,String) || StringTools.trim(r.id)=="" || seen.exists(r.id) ) throw new Error(at+" 的 ID 为空或重复");
+				if( r==null || !Std.isOfType(r.id,String) || StringTools.trim(r.id)=="" || seen.exists(r.id) ) throw new Error(at+" 的 ID 为空或重复");
 				if( !Std.isOfType(r.name,String) || StringTools.trim(r.name)=="" ) throw new Error(at+" 缺少名称");
 				seen.set(r.id,true);
 			}
@@ -155,17 +155,26 @@ class DatabaseModel {
 					case "shops":
 						number("rest");
 						if( row.items==null || refs(at,row.items,"items")==0 && (row.rest??0)==0 ) throw new Error(at+" 请选择商品或设置住宿价格");
-					case "classes": refs(at,row.skills,"skills");
+					case "classes": number("hpGrowth"); number("attackGrowth"); refs(at,row.skills,"skills");
+					case "animations": number("frames",1); number("fps",1);
+					case "states": number("duration");
 					case "weapons","armors": number("price"); number("attack"); number("defense");
 					case _:
 				}
-				for( k in ["group","sell","siege"] )
-					if( Reflect.hasField(row,k) && !Std.isOfType(Reflect.field(row,k),Bool) ) throw new Error(at+" "+k+" 应为开关值");
+				var flag = switch name {
+					case "skills": "group";
+					case "shops": "sell";
+					case "troops": "siege";
+					default: null;
+				};
+				if( flag!=null && Reflect.field(row,flag)!=null && !Std.isOfType(Reflect.field(row,flag),Bool) )
+					throw new Error(at+" "+flag+" 应为开关值");
 				ref(at,row.typeId,"types");
 				ref(at,row.animationId,"animations");
 				ref(at,row.stateId,"states");
 			}
 		if( data.party!=null && refs("初始队伍",data.party,"actors",7)==0 ) throw new Error("初始队伍至少需要一名角色");
+		num("战斗随机种子",data.battleSeed,-2147483647-1,2147483647);
 		num("初始金币",data.gold,0,MAX_REWARD);
 		num("画面宽度",data.screenWidth,1,16384);
 		num("画面高度",data.screenHeight,1,16384);

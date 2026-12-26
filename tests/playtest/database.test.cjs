@@ -44,6 +44,8 @@ test('database add, duplicate, remove, discard and reopen keep independent recor
 
 test('a version 1 four-table project retains custom fields and optional defaults',t=>{
   const old=structuredClone(require('../../app/assets/database-v1.json'))
+  old.shops[0].sell=null
+  old.actors[0].group='allied'
   old.custom={plugin:'test',values:[1,2]}
   old.actors[0].extension={speech:'hello'}
   const {project,file,db}=fixture(t,old)
@@ -65,6 +67,10 @@ test('invalid IDs, values, party, equipment and shop references reject the candi
   for(const [mutate,reason] of [
     [()=>{db.add('actors').id=db.rows('actors')[0].id},/ID/],
     [()=>{db.rows('items')[0].price=0},/price/],
+    [()=>{db.add('animations').frames=0},/frames/],
+    [()=>{db.add('states').duration=-1},/duration/],
+    [()=>{db.data.battleSeed="1"},/随机种子/],
+    [()=>{db.rows('shops')[0].sell='true'},/sell/],
     [()=>{db.data.party=['missing']},/missing/],
     [()=>{db.rows('actors')[0].weaponId='missing'},/missing/],
     [()=>{db.rows('shops')[0].items=['missing']},/missing/],

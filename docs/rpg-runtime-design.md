@@ -129,6 +129,27 @@
 
 **运行规则**　每页可设固定、随机、接近玩家或自定义循环方向序列。移动时预留目标格，按速度插值，按频率决定下一步等待时间。与人物同层且未穿透时阻挡玩家，其他优先级允许重叠。事件接触支持移动事件主动碰到玩家，持续接触时抑制重复触发。角色位置跟随存档恢复。
 
+### 4.2 数据库与实体编辑
+
+点击 LDtk 左侧「数据库」打开角色表，按 E 直达「实体」。在左栏切换分类，中栏可搜索名称或 ID，右栏编辑当前记录。四位数字仅为行号，引用使用右栏的 ID。新建和复制会分配新 ID，修改已有 ID 时需同步更新引用。
+
+| 分类 | 编辑和保存 | 当前试玩读取 |
+| --- | --- | --- |
+| 角色 | 名称、昵称、职业、等级、简介、图像、初始装备、能力、技能、特性、备注 | 名称、基础能力及成长、技能 |
+| 技能、物品、商店 | 消耗、威力、范围、价格、回复量、货架、住宿、回收 | 技能消耗与伤害、全体标记、物品价格与回复、商店配置 |
+| 敌人、敌群 | 共享 troops 表。敌人页编辑等级、能力和技能，敌群页编辑额外成员、掉落、奖励、章节、攻城 | 同一条记录的战斗配置，最多 6 位额外成员 |
+| 系统 1 | 初始队伍、金币、战斗随机种子、标题、货币单位 | 最多 7 人的初始队伍、初始金币、随机种子 |
+| 职业、武器、防具、状态、动画、系统 2、类型、用语 | 可编辑并保存，供配置关联、画面和文本使用 | 暂未接入 |
+| 实体、图块集、公共事件 | 实体表单内嵌，图块集转到原生面板，公共事件选中后可打开事件库编辑事件页 | 继续使用 LDtk 工程和 game/events.json |
+
+**保存范围**　游戏数据保存在当前工程旁的 game/database.json。旧工程没有该文件时使用内置 v1 四表，打开面板不会创建文件。切换分类保留工作副本。「应用」保存并继续编辑，「确定」保存并关闭，「取消」丢弃上次应用之后的数据库草稿。实体定义、字段和预设仍按 LDtk 原有方式即时修改工程，取消数据库草稿不会撤销实体修改。「确定」和「应用」也会保存有改动的 LDtk 工程。公共事件在事件库中单独保存，打开前先应用数据库修改。
+
+**校验**　写入前检查必填项、重复 ID、数值范围、队伍、商品、掉落、技能、装备和事件分支中的引用。检查文件是否被外部修改后，通过同目录的临时文件替换目标文件。失败时保留草稿和原数据库文件。LDtk 工程和数据库各自保存，数据库写入失败时不回滚已经保存的工程。
+
+**图像**　角色和敌人可选择 0–239 号脸图、行走图和战斗图。脸图优先读取工程下的 atlas/portraits.png，其次读取 TUN_PORTRAITS 或第 5 节资源目录中的 characters_portraits.png，要求 768 × 720。行走图按第 4.1 节查找，战斗图预览暂用行走图侧向帧。缺少资源时可直接输入编号。数据库只保存编号，不复制素材。
+
+**实现**　renderer.hxml 编译 src/rpg-editor/rpg 下的 Haxe 代码。DatabaseEditor、DatabaseForm、DatabaseImages 和 DatabaseModel 分别负责面板、表单、选图和存储。EditEntityDefs 承载原生实体定义。EventLibrary 与 MapEvents 共享 MapEventDialog、MapCommandList 和 Events，地图工具和事件库使用同一套事件页、指令及校验。Node 测试临时编译这些 Haxe 源码，测试脚本不参与编辑器运行。
+
 ## 5. 用现有行走图集测试实体创建
 
 本机参考目录为 `D:\workspace-ldtk\TunShiTianDi.Godot\assets\resources\Rom`。已核对 `characters_walk.png` 与 `TrueColor/characters_walk.png` 均为 1536 × 240。先用普通版测试，头像图集留给对话。这里只读取素材和布局说明，运行游戏无需安装 Godot。
@@ -171,10 +192,13 @@ app/node_modules/electron/dist/electron.exe tests/playtest/village.cjs D:/worksp
 app/node_modules/electron/dist/electron.exe tests/playtest/window.cjs D:/workspace-unity/proj.tun
 ```
 
+database.cjs 另用临时工程验证数据库操作，然后调用 R 的 Game/src/game/Database.hx 加载保存结果并初始化队伍。设置 MAP_DB_CAPTURE 为本地 PNG 绝对路径可以保存角色、实体和窄窗口截图。
+
 单独回归地图事件时，先确保 LDtk 主进程和渲染进程均按 debug 编译，二者需使用相同的设置目录。在 R 的 Game 目录运行 `haxe -cp src -cp test-src --run MapEventTest` 并构建开发窗口。回到 E 根目录执行以下命令。设置 MAP_EVENT_EXTERNAL=1 可测试外部关卡，两种模式都使用临时地图、配置和 WebView2 用户目录。
 
 ```powershell
 app/node_modules/electron/dist/electron.exe tests/playtest/map-event.cjs D:/workspace-unity/proj.tun
+app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/workspace-unity/proj.tun
 ```
 
 ### 手动试玩与打包

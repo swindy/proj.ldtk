@@ -1,0 +1,262 @@
+/* LDtk panel chrome and the original entity form come from app.scss. */
+.window.panel.entityDefs.rpgDatabasePanel > .wrapper {
+  width: min(1240px, calc(100vw - 48px));
+  padding: 0;
+  overflow: hidden;
+}
+#rpgDatabase {
+  --db-dark: #1e2229;
+  --db-med: #2e333f;
+  --db-light: #545d73;
+  --db-label: #c1cfeb;
+  --db-accent: #ffcc00;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  --db-nav: 132px;
+  grid-template-columns: var(--db-nav) 214px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  color: white;
+}
+#rpgDatabase > [hidden] { display: none !important }
+#rpgDatabase > h2:first-of-type {
+  grid-column: 1/-1;
+  margin: 0;
+  padding: 6px 12px 6px 16px;
+  font-size: 17px;
+}
+#rpgDatabase > .entityList { margin: 12px 0 12px 12px; grid-area: 2/2 }
+#rpgDatabase > .rightColumn { margin: 12px; grid-area: 2/3; min-width: 0; overflow: auto }
+#rpgDatabase > .rightColumn > * { min-width: 530px }
+#rpgDatabase > :is(.db-nav, .db-records, .db-detail, .db-footer) {
+  font: 13px/1.4 Arial, Helvetica, "Microsoft YaHei UI", sans-serif;
+  color-scheme: dark;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+}
+#rpgDatabase :is(.db-nav, .db-records, .db-detail, .db-footer) :is(input, textarea, select, button:not(.db-image)) {
+  font: inherit;
+  min-width: 0;
+  height: 27px;
+  box-sizing: border-box;
+  margin: 0;
+}
+#rpgDatabase :is(.db-nav, .db-records, .db-detail, .db-footer) button:not(.db-image) {
+  width: auto;
+  padding: 0 9px 2px;
+  text-transform: none;
+}
+#rpgDatabase :is(.db-nav, .db-records, .db-detail, .db-footer) button:focus-visible {
+  outline: 1px solid white;
+  outline-offset: -2px;
+}
+#rpgDatabase .db-nav {
+  grid-area: 2/1;
+  overflow: auto;
+  background: var(--db-dark);
+  border-right: 1px solid var(--db-light);
+  padding: 7px 0;
+}
+#rpgDatabase :is(.db-nav, .db-list) button:is(.db-tab, .db-row) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 12px;
+  width: 100%;
+  height: 32px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--db-label);
+  text-shadow: none;
+  box-shadow: none;
+}
+#rpgDatabase .db-nav .icon {
+  flex: 0 0 17px;
+  height: 17px;
+  margin: 0;
+  opacity: .75;
+  background-size: contain;
+  image-rendering: pixelated;
+}
+#rpgDatabase .db-nav button:is([data-db-tab=items], [data-db-tab=enemies], [data-db-tab=entities], [data-db-tab=system]) {
+  border-top: 1px solid #39404e;
+  margin-top: 5px;
+  height: 37px;
+  padding-top: 5px;
+}
+#rpgDatabase .db-nav button.db-tab:hover, #rpgDatabase .db-list button.db-row:hover {
+  background: var(--db-light);
+  color: white;
+}
+#rpgDatabase .db-nav button.db-tab.is-selected {
+  background: var(--db-med);
+  box-shadow: inset 3px 0 #ff8a00;
+  color: var(--db-accent);
+}
+#rpgDatabase .db-nav .is-selected .icon { opacity: 1 }
+#rpgDatabase .db-records {
+  grid-area: 2/2;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 8px;
+  border-right: 1px solid var(--db-light);
+}
+#rpgDatabase .db-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 16px;
+  color: white;
+}
+#rpgDatabase :is(.db-count, .db-number) {
+  font: 12px Roboto, monospace;
+  color: var(--db-label);
+  opacity: .72;
+}
+#rpgDatabase .db-records input.db-search, #rpgDatabase .db-detail :is(input:not([type=checkbox]), select, textarea) {
+  width: 100%;
+  padding: 3px 6px;
+  background-color: var(--db-dark);
+  color: white;
+  border: 1px solid var(--db-light);
+  border-radius: 2px;
+  user-select: text;
+}
+#rpgDatabase :is(.db-records, .db-detail) :is(input, textarea, select):focus {
+  outline: none;
+  border-color: var(--db-accent);
+  box-shadow: 0 0 4px #e34d00;
+}
+#rpgDatabase .db-list {
+  flex: 1;
+  overflow: auto;
+  background: var(--db-dark);
+  border: 1px solid #414857;
+}
+#rpgDatabase .db-list button.db-row {
+  height: 28px;
+  padding: 0 8px;
+  color: white;
+}
+#rpgDatabase .db-list button.db-row:nth-child(even):not(.is-selected, :hover) { background: #252a33 }
+#rpgDatabase .db-list button.db-row.is-selected {
+  background: var(--db-accent);
+  color: var(--db-dark);
+}
+#rpgDatabase .db-row.is-selected .db-number { color: inherit }
+#rpgDatabase .db-row span:last-child, #rpgDatabase .db-reference span, #rpgDatabase .db-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#rpgDatabase .db-empty, #rpgDatabase .db-notice { padding: 12px; color: var(--db-label) }
+#rpgDatabase .db-actions { display: flex; gap: 4px }
+#rpgDatabase .db-actions button { flex: 1; padding-inline: 2px }
+#rpgDatabase .db-detail {
+  grid-row: 2;
+  grid-column: 3;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-content: start;
+  padding: 12px;
+  overflow: auto;
+}
+#rpgDatabase > .db-records[hidden] + .db-detail { grid-column: 2/-1 }
+#rpgDatabase .db-notice {
+  grid-column: 1/-1;
+  background: #252a33;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#rpgDatabase .db-notice p { margin: 0 0 12px }
+#rpgDatabase :is(.db-stack, .db-section) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+#rpgDatabase .db-section {
+  background: #252a33;
+  border: 1px solid #414857;
+  padding: 10px 12px 12px;
+  gap: 7px;
+}
+#rpgDatabase .db-section > h3 {
+  color: var(--db-accent);
+  font-size: 14px;
+  margin: 0 0 1px;
+  padding: 0 0 5px;
+  border-bottom: 1px solid #414857;
+}
+#rpgDatabase :is(.db-pair, .db-trait, .db-reference) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#rpgDatabase .db-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 3px;
+  color: var(--db-label);
+}
+#rpgDatabase .db-equipment .db-field {
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: center;
+}
+#rpgDatabase .db-notes .db-field span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#rpgDatabase .db-notes .db-field textarea { height: 100px }
+#rpgDatabase .db-detail textarea {
+  height: 58px;
+  resize: vertical;
+  min-height: 50px;
+}
+#rpgDatabase .db-detail select { padding-right: 20px; text-overflow: ellipsis }
+#rpgDatabase .db-detail select:disabled { opacity: .6 }
+#rpgDatabase .db-flag { display: flex; align-items: center; gap: 6px }
+#rpgDatabase .db-flag input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--db-accent) }
+#rpgDatabase .db-trait { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 28px }
+#rpgDatabase .db-reference { grid-template-columns: minmax(0, 1fr) 28px 28px; align-items: center; gap: 4px }
+#rpgDatabase .db-detail .db-section textarea { box-shadow: none }
+#rpgDatabase .db-footer {
+  grid-column: 1/-1;
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 9px calc(var(--db-nav) + 12px);
+  background: var(--db-dark);
+  border-top: 1px solid var(--db-light);
+}
+#rpgDatabase .db-status { color: #79dd8a; overflow-wrap: anywhere; max-height: 64px; overflow: auto }
+#rpgDatabase .db-status.db-error { color: #ff988a }
+#rpgDatabase .db-status:empty { display: none }
+#rpgDatabase .db-hint { color: var(--db-label); flex: 1; font-size: 12px }
+#rpgDatabase .db-footer button:not(.db-image) { min-width: 74px; flex: none; height: 30px }
+@media (max-width: 1130px) {
+  #rpgDatabase { --db-nav: 106px; grid-template-columns: var(--db-nav) 184px minmax(0, 1fr) }
+  #rpgDatabase .db-records { padding: 10px 8px }
+  #rpgDatabase .db-detail { padding: 10px; gap: 8px }
+  #rpgDatabase .db-section { padding: 8px }
+}
+@media (max-width: 955px) {
+  #rpgDatabase .db-detail { grid-template-columns: minmax(0, 1fr) }
+  #rpgDatabase .db-hint { white-space: normal }
+  #rpgDatabase .db-status:not(:empty) + .db-hint { visibility: hidden }
+}
+@media (max-height: 745px) {
+  #rpgDatabase .db-nav button.db-tab { height: 27px }
+  #rpgDatabase .db-nav button.db-tab[data-db-tab] { margin-top: 0; padding-top: 0 }
+}

@@ -12,9 +12,10 @@ class EditEntityDefs extends ui.modal.Panel {
 	var curEntity : Null<data.def.EntityDef>;
 	public var fieldsForm : FieldDefsForm;
 	var search : QuickSearch;
+	public final database:rpg.DatabaseEditor;
 
 
-	public function new(?editDef:data.def.EntityDef) {
+	public function new(?editDef:data.def.EntityDef, initialCategory="entities") {
 		super();
 
 		loadTemplate( "editEntityDefs", "defEditor entityDefs" );
@@ -85,6 +86,33 @@ class EditEntityDefs extends ui.modal.Panel {
 			selectEntity(project.defs.entities[0]);
 
 		checkHelpBanner( ()->project.defs.entities.length<=3 );
+		jModalAndMask.addClass("rpgDatabasePanel");
+		function savedPath():Null<String> {
+			var path = project.filePath.full;
+			return NT.fileExists(path) && !App.ME.isInAppDir(path,true) ? path : null;
+		}
+		// A missing atlas or invalid local playtest profile must not block native entity editing.
+		var atlas:Null<String> = null;
+		try atlas = editor.eventAtlasUrl() catch(e:Dynamic) LOG.add("database",Std.string(e));
+		database = new rpg.DatabaseEditor(jContent.get(0),initialCategory,{
+			projectPath:savedPath,
+			atlas:atlas,
+			tilesets:[for( td in project.defs.tilesets ) {
+				id:td.uid, name:td.identifier, file:td.relPath,
+				size:td.pxWid+" × "+td.pxHei, grid:td.tileGridSize
+			}],
+			openTileset:uid->{ new EditTilesetDefs(project.defs.getTilesetDef(uid)); },
+			saveProject:done->{
+				if( project.isBackup() ) done(false);
+				else if( !editor.needSaving && savedPath()!=null ) done(true);
+				else editor.saveForPlaytest(result->switch result {
+					case Saved(_): done(true);
+					case _: done(false);
+				});
+			},
+			close:close
+		});
+		checkBackup();
 	}
 
 
