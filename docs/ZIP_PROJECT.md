@@ -27,7 +27,19 @@ ZIP32 使用 STORE 或 DEFLATE。编辑器上限为 65,534 个条目、单条目
 
 ## 读写行为
 
-编辑器把工程展开到独立的临时工作目录，继续使用现有的全关卡编辑、文件监听和撤销流程。保存时在目标文件旁创建临时包，写入并同步后再替换。独立保存数据库和事件时也会更新包。第一次实现仍会重建整个包。
+### 编辑器
+
+打开 ZIP 工程时，编辑器读取主工程、关卡目录、实体索引和工程级资源，恢复上次编辑的关卡。没有上次记录时使用第一关。切换关卡时按 IID 读取相应的 `.ldtkl`，关卡文件无需解压到临时目录。世界视图按需读取屏幕内关卡来生成预览。原有 JSON 工程仍沿用原来的加载和保存方式。
+
+编辑器默认保留最近使用的 4 个关卡的图层数据。超过上限时，先卸载最久未使用且已保存的关卡。当前关卡、未保存的改动和实体连线操作正在使用的关卡会保留，必要时允许暂时超过上限。可在关卡列表右键选择“卸载关卡缓存”。卸载保留关卡名称、位置、尺寸、自定义字段和编辑历史，再次选择时会重新读取图层。
+
+包内可选的 `editor/entities.json` 保存跨关卡实体引用、连线端点和事件面板需要的字段。旧包缺少索引时，访问关卡后逐步补齐并随下次保存写入。需要全局实体信息的操作可能首次读取多个未索引关卡。导出标准 JSON 时会移除这个编辑器内部文件。
+
+### 增量保存
+
+只序列化有改动的关卡。其余关卡直接复制原压缩数据，未打开关卡引用的资源也会保留。保存仍需在目标文件旁写出完整临时 ZIP，写入并同步成功后整体替换原文件，因此需要容纳新包的磁盘空间。独立保存数据库和事件时也会复用原关卡。若工程被其他进程改写，编辑器会停止保存以防覆盖。
+
+修改全局定义或自动图层规则、升级旧 JSON 版本、全量导出等操作可能处理全部关卡。关卡内容的 CRC 和资源引用随读取校验。新包另存压缩数据校验值，复制时无需解压即可检查传输错误。未打开的旧关卡若缺少该校验值，将在首次读取或标准导出时发现正文错误。
 
 桌面游戏端在一次会话中保留 ZIP 目录及文件句柄，首次只按请求读取主工程、当前关卡及所需资源。换图时使用关卡 IID 查找目录，再读取目标条目。使用 HTTP 的 Web 端在服务器支持 Range 时按区间读取，否则先下载压缩包，再解压请求的条目。单关卡内部仍按完整 JSON 解析。需要校验所有剧情和实体引用的完整战役入口仍会读取全战役数据。
 
@@ -40,6 +52,8 @@ node --test tests/playtest/*.test.cjs
 haxe main.debug.hxml
 haxe renderer.debug.hxml
 node tests/playtest/archive-cli.cjs
+node tests/playtest/archive-cli.cjs app/extraFiles/samples/WorldMap_Free_layout.ldtk --cache-only
+node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --cache-only
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun D:/workspace-unity/proj.tun/Game/src-tauri/target/release/tun-game.exe
 ```
 

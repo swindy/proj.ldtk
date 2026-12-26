@@ -3,6 +3,8 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const zlib = require('node:zlib')
+const {randomBytes} = require('node:crypto')
 const zip = require('../../app/assets/project-zip.cjs')
 
 const manifest = {format:'ldtk-zip', version:1, project:'project.ldtk'}
@@ -124,4 +126,115 @@ test('foreign packages with invalid directory entries are rejected before extrac
   }
   fs.writeFileSync(file, archive.subarray(0, archive.length - 5))
   assert.throws(() => zip.open(file), /directory/)
+})
+
+function location(buf, name) {
+  const central = buf.lastIndexOf(name) - 46
+  assert.equal(buf.readUInt32LE(central), 0x02014b50)
+  const local = buf.readUInt32LE(central + 42)
+  const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28)
+  return {local, start, data:buf.subarray(start,start + buf.readUInt32LE(central + 20))}
+}
+
+test('same-path incremental save copies large unchanged entries without decoding or recompressing', t => {
+  const file = fixture(t), level = 'levels/村庄.ldtkl', image = 'atlas/actors.png'
+  const data = entries().set(image, randomBytes(150000)).set(level, randomBytes(160000).toString('hex'))
+  zip.pack(file, data, manifest)
+  const before = fs.readFileSync(file)
+  const source = zip.open(file)
+  t.after(() => source.close())
+  const compressed = source.info(level)
+  assert.equal(compressed.length, data.get(level).length)
+  assert.ok(compressed.method === 8 && compressed.packed > 65536)
+  assert.equal(source.info(image).method, 0)
+  assert.throws(() => source.info('missing'), /unavailable/)
+  const next = new Map([
+    [source.project, source.raw(source.project)],
+    [level, source.raw(level)],
+    [image, source.reuse(image, data.get(image))],
+    ['新增.txt',source.reuse('新增.txt','new')]
+  ])
+  const compress = zlib.deflateRawSync, inflate = zlib.inflateRawSync, read = fs.readSync
+  const encoded = []
+  try {
+    fs.readSync = (fd,buf,pos,size,start) => {
+      assert.ok(size <= 65536, 'unexpected large read '+size)
+      return read(fd,buf,pos,size,start)
+    }
+    zlib.inflateRawSync = () => assert.fail('inflated an unchanged entry')
+    zlib.deflateRawSync = (buf,opts) => {
+      encoded.push(buf.toString())
+      return compress(buf,opts)
+    }
+    zip.pack(file,next,source.manifest)
+  } finally {
+    zlib.deflateRawSync = compress
+    zlib.inflateRawSync = inflate
+    fs.readSync = read
+  }
+  assert.deepEqual(encoded,[JSON.stringify(manifest),'new'])
+  const after = fs.readFileSync(file)
+  for (const name of [image,level])
+    assert.deepEqual(location(before,name).data,location(after,name).data)
+  assert.throws(() => source.read('game/empty'),/changed/) // Snapshot offsets are now stale.
+  const result = zip.open(file)
+  try {
+    assert.deepEqual(result.info(level),compressed)
+    assert.deepEqual(result.read(image),data.get(image))
+    assert.equal(result.read(level).toString(),data.get(level))
+    assert.equal(result.read('新增.txt').toString(),'new')
+    assert.throws(() => result.read('game/empty'),/unavailable/)
+  } finally { result.close() }
+})
+
+test('reuse distinguishes equal-length edits and copies UTF-8 content across archives', t => {
+  const file = fixture(t), dest = path.join(path.dirname(file),'copy.ldtk')
+  const data = entries().set('text','甲')
+  zip.pack(file,data,manifest)
+  const src = zip.open(file)
+  try {
+    assert.equal(src.reuse('text','乙'),'乙')
+    const next = new Map([['project.ldtk',src.raw('project.ldtk')], ['text','乙'],
+      ['original',src.reuse('text','甲')], ['empty',src.raw('game/empty')]])
+    zip.pack(dest,next,manifest)
+  } finally { src.close() }
+  const copy = zip.open(dest)
+  try {
+    assert.equal(copy.read('original').toString(),'甲')
+    assert.equal(copy.read('text').toString(),'乙')
+    assert.equal(copy.read('empty').length,0)
+  } finally { copy.close() }
+})
+
+test('raw-copy corruption, invalid headers, stale references and interrupted writes keep the original intact', t => {
+  const file = fixture(t), level = 'levels/村庄.ldtkl'
+  zip.pack(file,entries(),manifest)
+  const bytes = fs.readFileSync(file)
+  for (const [name,field] of [[level,'start'],['atlas/actors.png','start'],[level,'local']]) {
+    const invalid = Buffer.from(bytes)
+    invalid[location(bytes,name)[field]] ^= 1
+    fs.writeFileSync(file,invalid)
+    const src = zip.open(file)
+    try {
+      assert.throws(() => zip.pack(file,entries().set(name,src.raw(name)),manifest),/CRC|header/)
+      assert.deepEqual(fs.readFileSync(file),invalid)
+    } finally { src.close() }
+  }
+  fs.writeFileSync(file,bytes)
+  const src = zip.open(file)
+  const next = entries().set(level,src.raw(level))
+  const write = fs.writeFileSync
+  try {
+    fs.writeFileSync = (fd,b) => {
+      if (b.equals(location(bytes,level).data)) throw Error('simulated full disk')
+      return write(fd,b)
+    }
+    assert.throws(() => zip.pack(file,next,manifest),/full disk/)
+  } finally {
+    fs.writeFileSync = write
+    src.close()
+  }
+  assert.throws(() => zip.pack(file,next,manifest),/closed/)
+  assert.deepEqual(fs.readFileSync(file),bytes)
+  assert.deepEqual(fs.readdirSync(path.dirname(file)),[path.basename(file)])
 })

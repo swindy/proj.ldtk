@@ -3,6 +3,11 @@ package misc;
 /** The public path stays the archive path for recent files, backups and F6. */
 typedef EditorArchive = {
 	final workPath:String;
+	function readLevel(iid:String):ldtk.Json.LevelJson;
+	function levelPath(iid:String):Null<String>;
+	function levelHeader(iid:String):ldtk.Json.LevelJson;
+	function entityRows(iid:String):Null<Array<Dynamic>>;
+	function stats():Dynamic;
 	function importFile(file:String):String;
 	function save(file:String, projectJson:String, ?copyOnly:Bool):Void;
 	function close():Void;

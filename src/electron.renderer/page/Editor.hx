@@ -83,6 +83,15 @@ class Editor extends Page {
 		inline function get_curLevelTimeline() return levelTimelines.get(curLevelId);
 
 
+	public static function initialLevel(p:data.Project, ?loadLevelIndex:Int):Null<data.Level> {
+		var last = App.ME.settings.v.lastProject;
+		if( loadLevelIndex==null && last!=null && dn.FilePath.convertToSlashes(last.filePath).toLowerCase()==p.filePath.full.toLowerCase() ) {
+			var l = p.getLevelAnywhere(last.levelUid);
+			if( l!=null ) return l;
+		}
+		return p.worlds.length>0 ? p.worlds[0].levels[0] : null;
+	}
+
 	public function new(p:data.Project, ?loadLevelIndex:Int) {
 		super();
 
@@ -129,16 +138,7 @@ class Editor extends Page {
 		settings.v.showDetails = true;
 
 		// Restore the last valid level of this project directly, without rendering an intermediate level.
-		var preferredLevel : Null<data.Level> = null;
-		if( loadLevelIndex==null && settings.v.lastProject!=null ) {
-			if( dn.FilePath.convertToSlashes(settings.v.lastProject.filePath).toLowerCase()==p.filePath.full.toLowerCase() ) {
-				var l = p.getLevelAnywhere( settings.v.lastProject.levelUid );
-				if( l!=null )
-					preferredLevel = l;
-			}
-		}
-
-		selectProject(p, preferredLevel);
+		selectProject(p, initialLevel(p,loadLevelIndex));
 
 		// Suggest backups
 		if( project.recommendsBackup() && !project.hasFlag(IgnoreBackupSuggest) ) {
@@ -452,6 +452,7 @@ class Editor extends Page {
 
 		curWorldIid = targetLevel!=null ? targetLevel._world.iid : project.worlds[0].iid;
 		if( targetLevel!=null ) {
+			targetLevel.ensureLoaded();
 			curLevelId = targetLevel.uid;
 			curWorldDepth = targetLevel.worldDepth;
 		}
@@ -498,7 +499,7 @@ class Editor extends Page {
 		if( !project.isBackup() ) {
 			for(w in project.worlds)
 			for(l in w.levels)
-				if( !l.hasJsonCache() ) {
+				if( !l.hasJsonCache() && !l.isArchiveClean() ) {
 					needSaving = true;
 					break;
 				}
@@ -526,11 +527,15 @@ class Editor extends Page {
 
 		for(w in project.worlds)
 		for(l in w.levels)
+		if( l.isLoaded() )
 		for(li in l.layerInstances)
 			if( li.def.isAutoLayer() && li.autoTilesCache==null )
 				ops.push({
 					label: l.identifier+"."+li.def.identifier,
-					cb: li.applyAllRules,
+					cb: ()->{
+						li.applyAllRules();
+						l.invalidateJsonCache();
+					},
 				});
 
 		if( ops.length>0 )
@@ -1903,9 +1908,20 @@ class Editor extends Page {
 	}
 
 
+	public function tryLoadLevel(l:data.Level) {
+		try l.ensureLoaded() catch(e:Dynamic) {
+			N.error(L.untranslated(StringTools.htmlEscape(Std.string(e))));
+			return false;
+		}
+		return true;
+	}
+
 	public function selectWorld(w:data.World, showUp=true, ?targetLevel:data.Level, fitView=false) {
 		if( w==null )
 			return;
+
+		var target = targetLevel!=null && targetLevel._world==w ? targetLevel : w.levels[0];
+		if( target!=null && !tryLoadLevel(target) ) return;
 
 		if( worldLayoutMode )
 			setWorldMode(false);
@@ -1914,14 +1930,6 @@ class Editor extends Page {
 		invalidateCachedLevelErrors();
 
 		ge.emit( WorldSelected(w) );
-
-		var target : data.Level =
-			if( targetLevel!=null && targetLevel._world==w )
-				targetLevel;
-			else if( w.levels.length>0 )
-				w.levels[0];
-			else
-				null;
 
 		if( target!=null )
 			selectLevel(target, !showUp && fitView);
@@ -1937,7 +1945,7 @@ class Editor extends Page {
 
 
 	public function selectLevel(l:data.Level, fitView=false) {
-		if( l==null || project==null )
+		if( l==null || project==null || !tryLoadLevel(l) )
 			return;
 
 		// Selecting the current level is a no-op: keep the current camera view.
@@ -1999,8 +2007,15 @@ class Editor extends Page {
 
 		ui.Tip.clear();
 		LevelTimeline.garbageCollectTimelines();
+		trimLevelCache();
 	}
 
+	function trimLevelCache() {
+		if( project!=null && project.cacheNeedsTrim && !isLocked() && !ui.ValuePicker.exists() &&
+			!ui.ProjectSaver.hasAny() && !ui.Modal.hasAnyOpen() &&
+			(curTool==null || !curTool.isRunning()) && !selectionTool.isRunning() )
+			project.trimLevelCache(curLevel,tool.lt.EntityTool.chainLevel());
+	}
 
 	public function saveLastProjectInfos() {
 		if( settings.v.openLastProject ) {
@@ -3269,7 +3284,7 @@ class Editor extends Page {
 			case LayerInstanceSelected(li):
 			case LayerInstanceEditedByTool(li): invalidateLevelCache(li.level);
 			case LayerInstanceChangedGlobally(li): invalidateLevelCache(li.level);
-			case LayerInstanceVisiblityChanged(li):
+			case LayerInstanceVisiblityChanged(li): invalidateLevelCache(li.level);
 			case LayerInstancesRestoredFromHistory(lis):
 				for(li in lis)
 					invalidateLevelCache(li.level);
@@ -3612,7 +3627,7 @@ class Editor extends Page {
 			return;
 		}
 
-		if( l.hasJsonCache() ) {
+		if( l.hasJsonCache() || l.isArchiveClean() ) {
 			l.invalidateJsonCache();
 			ge.emit( LevelJsonCacheInvalidated(l) );
 		}
@@ -4089,6 +4104,7 @@ class Editor extends Page {
 	override function postUpdate() {
 		super.postUpdate();
 		ge.onEndOfFrame();
+		trimLevelCache();
 		cursor.update();
 	}
 

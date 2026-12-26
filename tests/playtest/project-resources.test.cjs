@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const zip = require('../../app/assets/project-zip.cjs')
-const {collect, validateArchive} = require('../../app/assets/project-resources.cjs')
+const {collect, openArchive, validateArchive} = require('../../app/assets/project-resources.cjs')
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ldtk 打包-'))
@@ -141,6 +141,40 @@ test('staged level wins over source, inline edits win over stale external paths'
   roundTrip(collect(file('stage/map.ldtk'), {sourceDir:file('src')}), check('stage'))
   header.layerInstances = [{origin:'edited'}]
   roundTrip(collect(file('stage/map.ldtk'), {projectJson:JSON.stringify(project)}), check('edited'))
+})
+
+test('level bodies are requested individually and duplicate levels receive independent backing names', t => {
+  const {file, write, roundTrip} = fixture(t)
+  const source = file('source.ldtk')
+  write('source.ldtk', {levels:[
+    {iid:'a',identifier:'First',layerInstances:[]},
+    {iid:'b',identifier:'Second',layerInstances:[]}
+  ]})
+  const {entries,manifest} = collect(source)
+  entries.set('levels/b.ldtkl',JSON.stringify({iid:'wrong',identifier:'Second',layerInstances:[]}))
+  const filename = file('lazy.ldtk')
+  zip.pack(filename,entries,manifest)
+  const reader = zip.open(filename)
+  try {
+    const requested = [], read = reader.read
+    reader.read = name => {
+      if (name.endsWith('.ldtkl')) requested.push(name)
+      return read(name)
+    }
+    const previous = openArchive(reader)
+    assert.deepEqual(requested,[])
+    const first = previous.readLevel('a')
+    const clone = {...first,iid:'c',identifier:'Clone',externalRelPath:'levels/a.ldtkl'}
+    const projectJson = JSON.stringify({levels:[{iid:'a'},clone]})
+    roundTrip(collect(source,{previous,projectJson}), (saved,project) => {
+      assert.deepEqual(project.levels.map(h=>h.externalRelPath),['levels/a.ldtkl','levels/c.ldtkl'])
+      assert.equal(JSON.parse(saved.read('levels/c.ldtkl')).identifier,'Clone')
+      assert.ok(!saved.names().includes('levels/b.ldtkl'))
+    })
+    assert.deepEqual(requested,['levels/a.ldtkl'])
+    assert.throws(()=>previous.readLevel('b'),/不匹配/)
+    assert.deepEqual(requested,['levels/a.ldtkl','levels/b.ldtkl'])
+  } finally {reader.close()}
 })
 
 test('optional RPG and baked data copied without unrelated settings, backups or tools', t => {

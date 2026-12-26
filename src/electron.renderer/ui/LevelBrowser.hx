@@ -829,7 +829,7 @@ class LevelBrowser {
 				return;
 
 			var w = l._world;
-			if( w==null )
+			if( w==null || !editor.tryLoadLevel(l) )
 				return;
 
 			var copy = w.duplicateLevel(l);
@@ -868,6 +868,8 @@ class LevelBrowser {
 			}
 
 			var closest = editor.curWorld.getClosestLevelFrom(l);
+			if( !editor.tryLoadLevel(l) || editor.curLevel==l && closest!=null && !editor.tryLoadLevel(closest) )
+				return;
 			new LastChance( L.t._('Level ::id:: removed', {id:l.identifier}), project );
 			var deleted = l;
 			var wasCurrent = editor.curLevel==deleted;
@@ -923,6 +925,7 @@ class LevelBrowser {
 
 		if( editor.worldMode || editor.curLevel!=l )
 			editor.selectLevel(l, true);
+		if( editor.curLevel!=l ) return;
 
 		if( ui.Modal.isOpen(ui.modal.panel.LevelInstancePanel) )
 			ui.Modal.closeAll();
@@ -976,6 +979,21 @@ class LevelBrowser {
 			iconId: "folder",
 			subMenu: function() return buildGroupSubmenu(l),
 		});
+		if( project.archive!=null ) {
+			var status = l==editor.curLevel ? "当前关卡" : !l.isArchiveClean() ? "尚未保存"
+				: !l.isLoaded() ? "未加载" : "已缓存";
+			ctx.addAction({
+				label: L.untranslated("卸载关卡缓存"),
+				subText: L.untranslated(status),
+				separatorBefore: true,
+				enable: ()->!ui.ValuePicker.exists() && !ui.ProjectSaver.hasAny() &&
+					project.canUnloadLevel(l,editor.curLevel,tool.lt.EntityTool.chainLevel()),
+				cb: ()->{
+					if( project.unloadLevel(l,editor.curLevel,tool.lt.EntityTool.chainLevel()) )
+						N.quick("已卸载关卡缓存 " + l.identifier);
+				},
+			});
+		}
 	}
 
 

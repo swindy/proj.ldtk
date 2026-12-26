@@ -20,7 +20,7 @@ class ProjectLoader {
 	var fixedLevelPaths : Array<String> = [];
 	var archive : Null<misc.ProjectStorage.EditorArchive>;
 
-	public function new(filePath:String, onLoad, onError) {
+	public function new(filePath:String, onLoad, onError, ?levelIndex:Int) {
 		log = new dn.Log();
 		log.tagColors.set(tag, "#ff43b7");
 		log.onAdd = (e)->App.LOG.addLogEntry(e);
@@ -84,7 +84,7 @@ class ProjectLoader {
 				if( !App.ME.isInAppDir(filePath,true) ) { // not a sample
 					// Project was created with an older appBuildId
 					#if !debug
-					if( json.appBuildId==null || json.appBuildId < Const.getAppBuildId() ) {
+					if( archive==null && (json.appBuildId==null || json.appBuildId < Const.getAppBuildId()) ) {
 						log.add(tag, "  Need re-saving (reason: json appBuildId is older)");
 						needReSaving = true;
 					}
@@ -116,23 +116,16 @@ class ProjectLoader {
 		progress.addOp({
 			label: "Loading levels...",
 			cb: ()->{
-				if( p.externalLevels ) {
+				if( p.externalLevels && archive==null ) {
 					var extPath = p.makeAbsoluteFilePath( p.getRelExternalFilesDir() );
-					if( archive==null && !NT.fileExists(extPath) ) {
+					if( !NT.fileExists(extPath) ) {
 						log.error("The external level dir is missing");
 						error( ExternalDirMissing(extPath) );
 						return;
 					}
 
 					var levelProgress = new ui.modal.Progress(L.t._("::file::: Levels...", {file:fileName}), ()->done(p));
-					// Keep the legacy missing-file repair, but never replace a failed
-					// archive entry with a blank level on the next save.
 					function _failedLevel(w:data.World, idx:Int, err:String) {
-						if( archive!=null ) {
-							levelProgress.cancel();
-							error(ProjectInit(err));
-							return;
-						}
 						log.error(err);
 						w.levels.splice(idx,1);
 						w.createLevel(idx);
@@ -148,7 +141,7 @@ class ProjectLoader {
 								cb: ()->{
 									log.add(tag, "  "+l.externalRelPath+"...");
 									var path = p.makeAbsoluteFilePath(l.externalRelPath, false);
-									if( archive==null && !NT.fileExists(path) ) {
+									if( !NT.fileExists(path) ) {
 										// Detect external dir dirty renaming
 										var file = dn.FilePath.extractFileWithExt(l.externalRelPath);
 										path = p.makeAbsoluteFilePath( p.getRelExternalFilesDir()+"/"+file );
@@ -180,7 +173,17 @@ class ProjectLoader {
 					}
 				}
 				else {
-					// Levels are embed
+					// Embedded JSON is complete. Archive headers resolve their layers on demand.
+					if( archive!=null ) {
+						p.resetQuickLevelAccesses();
+						var initial = page.Editor.initialLevel(p,levelIndex);
+						if( initial!=null ) {
+							try initial.ensureLoaded() catch(e:Dynamic) {
+								error(ProjectInit(Std.string(e)));
+								return;
+							}
+						}
+					}
 					done(p);
 				}
 			}

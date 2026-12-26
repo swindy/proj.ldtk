@@ -407,8 +407,10 @@ class LevelTimeline {
 			}
 		}
 
-		if( restoreds.length>0 )
+		if( restoreds.length>0 ) {
+			editor.invalidateLevelCache(level);
 			editor.ge.emitAtTheEndOfFrame( LayerInstancesRestoredFromHistory(restoreds) );
+		}
 
 		invalidatedDebug = true;
 	}

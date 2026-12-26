@@ -3,6 +3,7 @@ package tool.lt;
 class EntityTool extends tool.LayerTool<Int> {
 	public var curEntityDef(get,never) : Null<data.def.EntityDef>;
 	static var PREV_CHAINABLE_EI: Null<data.inst.EntityInstance>;
+	public static inline function chainLevel() return PREV_CHAINABLE_EI==null ? null : PREV_CHAINABLE_EI._li.level;
 	var cleared = false;
 
 	public function new() {

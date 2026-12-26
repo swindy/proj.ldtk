@@ -444,35 +444,19 @@ class FieldInstanceRender {
 			case EntityTile:
 			case LevelTile:
 
-			case RefLinkBetweenCenters:
+			case RefLinkBetweenCenters, RefLinkBetweenPivots:
 				switch ctx {
 					case EntityCtx(g, ei, ld):
-						var fx = ei.centerX - ei.x + ei._li.pxTotalOffsetX;
-						var fy = ei.centerY - ei.y + ei._li.pxTotalOffsetY;
+						var center = fd.editorDisplayMode==RefLinkBetweenCenters;
+						var fx = (center ? ei.centerX - ei.x : 0) + ei._li.pxTotalOffsetX;
+						var fy = (center ? ei.centerY - ei.y : 0) + ei._li.pxTotalOffsetY;
 						for(i in 0...fi.getArrayLength()) {
-							var tei = fi.getEntityRefInstance(i);
-							if( tei==null )
-								continue;
-							var tx = M.round( tei.centerX + tei._li.level.worldX + tei._li.pxTotalOffsetX ) - ( ei.x + ei._li.level.worldX );
-							var ty = M.round( tei.centerY + tei._li.level.worldY + tei._li.pxTotalOffsetY ) - ( ei.y + ei._li.level.worldY );
-							renderRefLink(g, baseColor, fx,fy, tx,ty, 1, fi.def.editorLinkStyle, ei.isInSameSpaceAs(tei) ? Full : CutAtOrigin );
-						}
-
-					case LevelCtx(l):
-				}
-
-			case RefLinkBetweenPivots:
-				switch ctx {
-					case EntityCtx(g, ei, ld):
-						var fx = ei.x - ei.x + ei._li.pxTotalOffsetX;
-						var fy = ei.y - ei.y + ei._li.pxTotalOffsetY;
-						for(i in 0...fi.getArrayLength()) {
-							var tei = fi.getEntityRefInstance(i);
-							if( tei==null )
-								continue;
-							var tx = M.round( tei.x + tei._li.level.worldX - ( ei.x + ei._li.level.worldX ) ) + tei._li.pxTotalOffsetX;
-							var ty = M.round( tei.y + tei._li.level.worldY - ( ei.y + ei._li.level.worldY ) ) + tei._li.pxTotalOffsetY;
-							renderRefLink(g, baseColor, fx,fy, tx,ty, 1, fi.def.editorLinkStyle, ei.isInSameSpaceAs(tei) ? Full : CutAtOrigin );
+							var target = fi.getLinkTarget(i,center);
+							if( target==null ) continue;
+							var tx = target.x + target.level.worldX - ei.worldX;
+							var ty = target.y + target.level.worldY - ei.worldY;
+							var same = ei._li.level.worldDepth==target.level.worldDepth && ei._li.level.isInWorld(target.level._world);
+							renderRefLink(g, baseColor, fx,fy, tx,ty, 1, fi.def.editorLinkStyle, same ? Full : CutAtOrigin );
 						}
 
 					case LevelCtx(l):

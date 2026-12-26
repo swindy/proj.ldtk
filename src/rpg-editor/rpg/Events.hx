@@ -30,23 +30,41 @@ class Events {
 
 	public static function current(p:String):Dynamic return drafts.get(p) ?? load(p);
 
+	// The archive owns these rows. Attach the current level name to a separate view.
+	public static function appendEntities(rows:Array<Dynamic>,level:String,levelIid:String,entities:Array<Dynamic>):Void {
+		for (entity in entities) rows.push({
+			level:level, levelIid:levelIid, iid:entity.iid, __identifier:entity.__identifier,
+			__grid:entity.__grid, fieldInstances:entity.fieldInstances
+		});
+	}
+
 	public static function entities(p:String):Array<Dynamic> {
+		#if editor
+		if (page.Editor.exists() && page.Editor.ME.project?.workPath == p)
+			return page.MapEvents.entities(page.Editor.ME.project);
+		#end
+		final storage:Dynamic = EventUi.asset("project-storage.cjs");
 		final rows:Array<Dynamic> = [];
 		final project = read(p);
 		var levels:Array<Dynamic> = project.levels ?? [];
 		if (levels.length == 0 && project.worlds != null)
 			levels = [for (world in (project.worlds:Array<Dynamic>)) for (level in (world.levels:Array<Dynamic>)) level];
 		for (level in levels) {
-			final rel:String = level.externalRelPath;
-			final data = level.layerInstances == null && rel != null && rel != "" ? read(Path.resolve(Path.dirname(p),rel)) : level;
+			var cached:Array<Dynamic> = storage.entityRows(p,level.iid);
+			var data:Dynamic = null;
+			if (cached == null) {
+				data = storage.readLevel(p,level);
+				// Reading an older archive creates its missing summary. Plain JSON has no index.
+				cached = storage.entityRows(p,level.iid);
+			}
+			if (cached != null) {
+				appendEntities(rows,level.identifier,level.iid,cached);
+				continue;
+			}
 			if (data.layerInstances == null) continue;
 			for (layer in (data.layerInstances:Array<Dynamic>)) {
 				if (layer.entityInstances == null) continue;
-				for (entity in (layer.entityInstances:Array<Dynamic>)) {
-					entity.level = level.identifier;
-					entity.levelIid = level.iid;
-					rows.push(entity);
-				}
+				appendEntities(rows,level.identifier,level.iid,layer.entityInstances);
 			}
 		}
 		return rows;

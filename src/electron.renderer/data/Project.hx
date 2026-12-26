@@ -11,6 +11,10 @@ class Project {
 
 	public var filePath : dn.FilePath; // not stored in JSON
 	public var archive : Null<misc.ProjectStorage.EditorArchive>;
+	public static inline final LEVEL_CACHE_LIMIT = 4;
+	var accessClock = 0;
+	public var cacheNeedsTrim(default,null) = false;
+	var entityLocations:Map<String,ldtk.Json.EntityReferenceInfos> = [];
 	public var workPath(get,never):String;
 	inline function get_workPath() return archive==null ? filePath.full : archive.workPath;
 	public var backupOriginalFile : Null<dn.FilePath>; // This represents the path to the original Project from this backup (not stored in JSON)
@@ -78,6 +82,65 @@ class Project {
 
 	public inline function getProjectDir() {
 		return filePath.directory;
+	}
+
+	public function touchLevel() {
+		cacheNeedsTrim = true;
+		return ++accessClock;
+	}
+
+	public inline function canUnloadLevel(l:Level, current:Level, ?pinned:Level) {
+		return archive!=null && l!=null && l!=current && l!=pinned &&
+			l.isLoaded() && l.isArchiveClean() && getLevelAnywhere(l.uid)==l;
+	}
+
+	public function unloadLevel(l:Level, current:Level, ?pinned:Level) {
+		if( !canUnloadLevel(l,current,pinned) ) return false;
+		l.releaseLayers();
+		return true;
+	}
+
+	/** Only evict persisted bodies, never the active level or an unsaved change. */
+	public function trimLevelCache(current:Level, ?pinned:Level) {
+		cacheNeedsTrim = false;
+		if( archive==null ) return;
+		var resident = 0;
+		var candidates = [];
+		for(w in worlds)
+		for(l in w.levels)
+			if( l.isLoaded() ) {
+				resident++;
+				if( canUnloadLevel(l,current,pinned) ) candidates.push(l);
+			}
+		if( resident<=LEVEL_CACHE_LIMIT ) return;
+		candidates.sort((a,b)->a.lastUse-b.lastUse);
+		for(l in candidates) {
+			if( resident<=LEVEL_CACHE_LIMIT ) break;
+			if( unloadLevel(l,current,pinned) ) resident--;
+		}
+	}
+
+	public function markArchiveSaved() {
+		for(w in worlds)
+		for(l in w.levels)
+			if( !l.isArchiveClean() ) l.markArchived();
+		cacheNeedsTrim = true;
+	}
+
+	/** LastChance expires before the next save. Keep headers for clean levels
+		so that undoing a destructive action doesn't require a full project read. */
+	public function snapshot():ldtk.Json.ProjectJson {
+		var json = toJson(archive!=null);
+		if( archive!=null ) {
+			function expand(levels:Array<ldtk.Json.LevelJson>) {
+				for(i in 0...levels.length)
+					if( levels[i].layerInstances==null )
+						levels[i] = archive.levelHeader(levels[i].iid);
+			}
+			expand(json.levels);
+			for(w in json.worlds) expand(w.levels);
+		}
+		return json;
 	}
 
 	public function getAbsExternalFilesDir() {
@@ -268,6 +331,7 @@ class Project {
 	public static function fromJson(filePath:String, json:ldtk.Json.ProjectJson, ?archive:misc.ProjectStorage.EditorArchive) {
 		var p = new Project();
 		p.archive = archive;
+		if( archive!=null && json.toc!=null ) p.cachedToc = json.toc;
 		if( json.iid==null )
 			json.iid = p.generateUniqueId_UUID();
 		p.iid = JsonTools.readString(json.iid);
@@ -468,6 +532,7 @@ class Project {
 						registerUsedColor("l_"+fi.def.identifier, fi.getColorAsInt(i));
 
 			// Entity fields
+			if( !level.isLoaded() ) continue;
 			for(li in level.layerInstances) {
 				if( li.def.type!=Entities )
 					continue;
@@ -492,12 +557,41 @@ class Project {
 		return usedIids.exists(iid);
 	}
 
-	public inline function getEntityInstanceByIid(iid:String) : Null<data.inst.EntityInstance> {
-		return entityIidsCache.exists(iid) ? entityIidsCache.get(iid) : null;
+	// Older archives don't have an entity index. Exported EntityRef fields still
+	// carry the target's full address, even before either body has been read.
+	public function rememberReference(ref:ldtk.Json.EntityReferenceInfos) {
+		if( ref!=null && ref.entityIid!=null && ref.levelIid!=null && !entityLocations.exists(ref.entityIid) )
+			entityLocations.set(ref.entityIid, ref);
+	}
+
+	public function deferredReference(iid:String):Null<ldtk.Json.EntityReferenceInfos> {
+		if( archive==null || iid==null || entityIidsCache.exists(iid) ) return null;
+		var address = entityLocations.get(iid);
+		if( address==null ) return null;
+		var target = getLevelAnywhere(null,address.levelIid);
+		return target!=null && !target.isLoaded() ? address : null;
+	}
+
+	public function getEntityInstanceByIid(iid:String) : Null<data.inst.EntityInstance> {
+		var address = deferredReference(iid);
+		if( address!=null ) getLevelAnywhere(null,address.levelIid).ensureLoaded();
+		return entityIidsCache.get(iid);
+	}
+
+	public function deferredRow(address:ldtk.Json.EntityReferenceInfos):Dynamic {
+		var rows = archive.entityRows(address.levelIid);
+		if( rows!=null )
+			for(row in rows)
+				if( row.iid==address.entityIid ) return row;
+		return null;
 	}
 
 	public function registerEntityInstance(ei:data.inst.EntityInstance) {
 		entityIidsCache.set(ei.iid, ei);
+		if( archive!=null && ei._li.level!=null )
+			entityLocations.set(ei.iid, {
+				entityIid:ei.iid, layerIid:ei._li.iid, levelIid:ei._li.level.iid, worldIid:ei._li.level._world.iid
+			});
 
 		for(fi in ei.fieldInstances)
 			if( fi.def!=null && fi.def.type==F_EntityRef ) // def could be null after removal of a field def, and before proper tidy() calls
@@ -529,12 +623,19 @@ class Project {
 			refs.remove(ei.iid);
 	}
 
-	public function getEntityInstancesReferingTo(tei:data.inst.EntityInstance) : Array<data.inst.EntityInstance> {
+	public function getEntityInstancesReferingTo(tei:data.inst.EntityInstance, ?onDeferred:(level:Level,row:Dynamic)->Void) : Array<data.inst.EntityInstance> {
 		if( !reverseIidRefsCache.exists(tei.iid) )
 			return [];
 
 		var all = [];
 		for(iid in reverseIidRefsCache.get(tei.iid).keys()) {
+			if( onDeferred!=null ) {
+				var address = deferredReference(iid);
+				if( address!=null ) {
+					onDeferred(getLevelAnywhere(null,address.levelIid),deferredRow(address));
+					continue;
+				}
+			}
 			var ei = getEntityInstanceByIid(iid);
 			if( ei!=null )
 				all.push(ei);
@@ -550,10 +651,24 @@ class Project {
 
 		// Levels
 		for(world in worlds)
-		for(level in world.levels)
-		for( li in level.layerInstances )
-		for( ei in li.entityInstances )
-			registerEntityInstance(ei);
+		for(level in world.levels) {
+			if( !level.isLoaded() ) {
+				var rows = archive.entityRows(level.iid);
+				if( rows!=null )
+					for(row in rows) {
+						markIidAsUsed(row.iid);
+						entityLocations.set(row.iid, {
+							entityIid:row.iid,layerIid:row.layerIid,levelIid:level.iid,worldIid:world.iid
+						});
+						for( target in (row.refs:Array<String>) )
+							registerReverseIidRef(row.iid,target);
+					}
+				continue;
+			}
+			for( li in level.layerInstances )
+			for( ei in li.entityInstances )
+				registerEntityInstance(ei);
+		}
 	}
 
 
@@ -583,6 +698,7 @@ class Project {
 
 
 	public function updateTableOfContent() {
+		var previous = cachedToc;
 		cachedToc = [];
 		for(ed in defs.entities)
 			if( ed.exportToToc ) {
@@ -592,49 +708,66 @@ class Project {
 					instancesData: [],
 				}
 				cachedToc.push(tocEntry);
+				var old = Lambda.find(previous,entry->entry.identifier==ed.identifier);
+				var retained = new Map();
+				if( archive!=null && old!=null && old.instancesData!=null )
+					for(row in old.instancesData) {
+						var id = row.iids.levelIid;
+						if( !retained.exists(id) ) retained.set(id,[]);
+						retained.get(id).push(row);
+					}
 				for(w in worlds)
-				for(l in w.levels)
-				for(li in l.layerInstances) {
-					if( li.def.type!=Entities )
+				for(l in w.levels) {
+					if( l.isArchiveClean() && old!=null && old.instancesData!=null ) {
+						if( retained.exists(l.iid) )
+							for(row in retained.get(l.iid)) {
+								tocEntry.instancesData.push(row);
+								if( hasFlag(ExportOldTableOfContentData) ) tocEntry.instances.push(row.iids);
+							}
 						continue;
-
-					for(ei in li.entityInstances) {
-						if( ei.defUid!=ed.uid )
+					}
+					for(li in l.layerInstances) {
+						if( li.def.type!=Entities )
 							continue;
 
-						var refInfo : ldtk.Json.EntityReferenceInfos = {
-							worldIid: w.iid,
-							levelIid: l.iid,
-							layerIid: li.iid,
-							entityIid: ei.iid,
+						for(ei in li.entityInstances) {
+							if( ei.defUid!=ed.uid )
+								continue;
+
+							var refInfo : ldtk.Json.EntityReferenceInfos = {
+								worldIid: w.iid,
+								levelIid: l.iid,
+								layerIid: li.iid,
+								entityIid: ei.iid,
+							}
+
+							// Old deprecated data
+							if( hasFlag(ExportOldTableOfContentData) )
+								tocEntry.instances.push(refInfo);
+
+							// Entity fields
+							var fields : Dynamic = {};
+							for(fi in ei.fieldInstances)
+								if( fi.def.exportToToc )
+									Reflect.setField(fields, fi.def.identifier, fi.getFullJsonValue());
+
+							// Instance data
+							tocEntry.instancesData.push({
+								iids: refInfo,
+								worldX: ei.worldX,
+								worldY: ei.worldY,
+								widPx: ei.width,
+								heiPx: ei.height,
+								fields: fields,
+							});
 						}
-
-						// Old deprecated data
-						if( hasFlag(ExportOldTableOfContentData) )
-							tocEntry.instances.push(refInfo);
-
-						// Entity fields
-						var fields : Dynamic = {};
-						for(fi in ei.fieldInstances)
-							if( fi.def.exportToToc )
-								Reflect.setField(fields, fi.def.identifier, fi.getFullJsonValue());
-
-						// Instance data
-						tocEntry.instancesData.push({
-							iids: refInfo,
-							worldX: ei.worldX,
-							worldY: ei.worldY,
-							widPx: ei.width,
-							heiPx: ei.height,
-							fields: fields,
-						});
 					}
 				}
 			}
 	}
 
 
-	public function toJson() : ldtk.Json.ProjectJson {
+	public function toJson(archiveSave=false) : ldtk.Json.ProjectJson {
 		var json : ldtk.Json.ProjectJson = {
 			iid: iid,
 			jsonVersion: jsonVersion,
@@ -684,8 +817,8 @@ class Project {
 			},
 
 			defs: defs.toJson(this),
-			levels: hasFlag(MultiWorlds) ? [] : worlds[0].levels.map( (l)->l.toJson() ),
-			worlds: hasFlag(MultiWorlds) ? worlds.map( (w)->w.toJson() ) : [],
+			levels: hasFlag(MultiWorlds) ? [] : worlds[0].levels.map( (l)->archiveSave ? l.toArchiveJson() : l.toJson() ),
+			worlds: hasFlag(MultiWorlds) ? worlds.map( (w)->w.toJson(archiveSave) ) : [],
 			dummyWorldIid: dummyWorldIid,
 
 			// toc: {
@@ -707,7 +840,7 @@ class Project {
 	}
 
 	public function clone() : data.Project {
-		return fromJson( filePath.full, toJson(), archive );
+		return fromJson( filePath.full, snapshot(), archive );
 	}
 
 
@@ -715,21 +848,42 @@ class Project {
 		Check all FieldInstances and remove any existing references to `targetEi` EntityInstance
 	**/
 	public function removeAnyFieldRefsTo(targetEi:data.inst.EntityInstance) {
-		var i = 0;
+		updateEntityReferences([targetEi.iid=>true],true);
+	}
 
+	/** Moving a level changes exported worldIid values in incoming references.
+		Use the same set of source levels when removing the targets altogether. */
+	public function updateEntityReferences(targets:Map<String,Bool>, remove:Bool) {
+		if( !targets.iterator().hasNext() || !Lambda.exists(defs.entities,ed->Lambda.exists(ed.fieldDefs,fd->fd.type==F_EntityRef)) )
+			return;
 		for(w in worlds)
-		for(l in w.levels)
-		for(li in l.layerInstances)
-		for(ei in li.entityInstances)
-		for(fi in ei.fieldInstances) {
-			if( fi.def.type!=F_EntityRef )
-				continue;
-			i = 0;
-			while( i<fi.getArrayLength() )
-				if( fi.getEntityRefIid(i)==targetEi.iid )
-					fi.removeArrayValue(i);
-				else
-					i++;
+		for(l in w.levels) {
+			if( !l.isLoaded() ) {
+				var rows = archive.entityRows(l.iid);
+				if( rows==null ) {
+					archive.readLevel(l.iid);
+					rows = archive.entityRows(l.iid);
+				}
+				if( !Lambda.exists(rows,r->Lambda.exists((r.refs:Array<String>),targets.exists)) ) continue;
+				if( !remove ) {
+					l.invalidateJsonCache();
+					continue;
+				}
+			}
+			for(li in l.layerInstances)
+			for(ei in li.entityInstances)
+			for(fi in ei.fieldInstances) {
+				if( fi.def.type!=F_EntityRef ) continue;
+				var i = 0;
+				while( i<fi.getArrayLength() )
+					if( targets.exists(fi.getEntityRefIid(i)) ) {
+						l.invalidateJsonCache();
+						if( !remove ) break;
+						fi.removeArrayValue(i);
+					}
+					else
+						i++;
+			}
 		}
 	}
 
@@ -806,13 +960,11 @@ class Project {
 		initEntityIidsCache();
 		for(w in worlds)
 		for(l in w.levels) {
-			for(fi in l.layerInstances)
-				fi.tidy(this);
-
+			if( !l.isLoaded() ) continue;
+			for(fi in l.fieldInstances)
+				if( fi.tidy(this) ) l.invalidateJsonCache();
 			for(li in l.layerInstances)
-			for(ei in li.entityInstances)
-			for(fi in ei.fieldInstances)
-				fi.tidy(this);
+				if( li.tidy(this) ) l.invalidateJsonCache();
 		}
 	}
 
@@ -822,10 +974,9 @@ class Project {
 	**/
 	public function tidy() {
 		clearUsedIids();
+		resetQuickLevelAccesses();
 		initEntityIidsCache();
 		defs.tidy(this);
-		quickLevelAccessUid = new Map();
-		quickLevelAccessIid = new Map();
 		for(w in worlds)
 			w.tidy(this);
 		initUsedColors();

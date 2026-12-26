@@ -32,12 +32,21 @@ class FieldInstance {
 		if( (cast json).defId!=null ) json.defUid = (cast json).defId;
 
 		var fi = new FieldInstance( project, JsonTools.readInt(json.defUid) );
+		// realEditorValues stores only IIDs. Keep the exported addresses for
+		// deferred lookups, including ZIPs written before the entity index.
+		if( project.archive!=null && fi.def?.type==F_EntityRef && json.__value!=null ) {
+			if( Std.isOfType(json.__value, Array) )
+				for(ref in (json.__value:Array<ldtk.Json.EntityReferenceInfos>))
+					project.rememberReference(ref);
+			else
+				project.rememberReference(json.__value);
+		}
 		fi.internalValues = [];
 		if( json.realEditorValues!=null ) {
 			for( jsonVal in JsonTools.readArray(json.realEditorValues) ) {
 				var val = JsonTools.readEnum(ValueWrapper, jsonVal, true);
 
-				if( fi.def.type==F_Text ) // Restore end-of-lines
+				if( fi.def?.type==F_Text ) // Restore end-of-lines
 					switch val {
 						case null:
 						case V_String(v):
@@ -279,6 +288,7 @@ class FieldInstance {
 		while( i<tfi.getArrayLength() )
 			if( tfi.getEntityRefIid(i)==sourceEi.iid ) {
 				tfi.removeArrayValue(i);
+				tei._li.level?.invalidateJsonCache();
 				if( allowRec ) {
 					tfi.removeSymmetricalEntityRef(i, tei, false);
 				}
@@ -290,39 +300,18 @@ class FieldInstance {
 	}
 
 
-	function setSymmetricalRef(arrayIdx:Int, sourceEi:EntityInstance) {
-		if( !def.symmetricalRef || valueIsNull(arrayIdx) )
-			return;
-
-		var targetEi = getEntityRefInstance(arrayIdx);
-		if( targetEi==null )
-			return;
-
-		if( !targetEi.hasField(def) )
+	function setSymmetricalRef(arrayIdx:Int, sourceEi:EntityInstance, targetEi:EntityInstance) {
+		if( !def.symmetricalRef || !targetEi.hasField(def) || targetEi.hasEntityRefTo(sourceEi, def) )
 			return;
 
 		var targetFi = targetEi.getFieldInstance(def, false);
-		if( !def.isArray ) {
-			// Single value
-			if( targetFi.getEntityRefIid(arrayIdx)!=sourceEi.iid) {
-				targetFi.parseValue(arrayIdx, sourceEi.iid);
-				_project.registerReverseIidRef(targetEi.iid, sourceEi.iid);
-			}
+		if( def.isArray ) {
+			arrayIdx = targetFi.getArrayLength();
+			targetFi.addArrayValue();
 		}
-		else {
-			// Array
-			var found = false;
-			for(i in 0...targetFi.getArrayLength())
-				if( targetFi.getEntityRefIid(i)==sourceEi.iid ) {
-					found = true;
-					break;
-				}
-			if( !found ) {
-				targetFi.addArrayValue();
-				targetFi.parseValue(targetFi.getArrayLength()-1, sourceEi.iid);
-				_project.registerReverseIidRef(targetEi.iid, sourceEi.iid);
-			}
-		}
+		targetFi.parseValue(arrayIdx, sourceEi.iid);
+		targetEi._li.level?.invalidateJsonCache();
+		_project.registerReverseIidRef(targetEi.iid, sourceEi.iid);
 	}
 
 
@@ -359,25 +348,27 @@ class FieldInstance {
 			case F_Tile:
 
 			case F_EntityRef:
-				var tei = getEntityRefInstance(arrayIdx);
-				if( !valueIsNull(arrayIdx) && tei==null )
-					return "Lost reference!";
+				var iid = getEntityRefIid(arrayIdx);
+				if( iid==null ) return null;
+				var address = _project.deferredReference(iid);
+				if( address!=null && def.allowedRefs==ldtk.Json.EntityReferenceTarget.Any ) return null;
+				var targetDef = address!=null ? deferredEntityDef(address) : getEntityRefInstance(arrayIdx)?.def;
+				// Old ZIPs may only have the address. Check the type when the target is loaded.
+				if( targetDef==null ) return address!=null ? null : "Lost reference!";
+				switch def.allowedRefs {
+					case Any:
+					case OnlySame:
+						if( thisEi!=null && thisEi.def.identifier!=targetDef.identifier )
+							return "Invalid ref type "+targetDef.identifier;
 
-				if( !valueIsNull(arrayIdx) )
-					switch def.allowedRefs {
-						case Any:
-						case OnlySame:
-							if( thisEi!=null && thisEi.def.identifier!=tei.def.identifier )
-								return "Invalid ref type "+tei.def.identifier;
+					case OnlySpecificEntity:
+						if( targetDef.uid!=def.allowedRefsEntityUid )
+							return "Invalid ref type "+targetDef.identifier;
 
-						case OnlySpecificEntity:
-							if( tei.def.uid!=def.allowedRefsEntityUid )
-								return "Invalid ref type "+tei.def.identifier;
-
-						case OnlyTags:
-							if( !tei.def.tags.hasAnyTagFoundIn(def.allowedRefTags) )
-								return "Invalid ref tags";
-					}
+					case OnlyTags:
+						if( !targetDef.tags.hasAnyTagFoundIn(def.allowedRefTags) )
+							return "Invalid ref tags";
+				}
 		}
 
 		return null;
@@ -501,8 +492,11 @@ class FieldInstance {
 
 			case F_EntityRef:
 				var iid = getEntityRefIid(arrayIdx);
+				var address = _project.deferredReference(iid);
 				if( iid==null )
 					null;
+				else if( address!=null )
+					address;
 				else {
 					var ref = getEntityRefInstance(arrayIdx);
 					var out : ldtk.Json.EntityReferenceInfos = {
@@ -627,7 +621,37 @@ class FieldInstance {
 		return valueIsNull(arrayIdx) ? null : _project.getEntityInstanceByIid( getEntityRefIid(arrayIdx) );
 	}
 
+	function deferredEntityDef(address:ldtk.Json.EntityReferenceInfos) : Null<data.def.EntityDef> {
+		var row = _project.deferredRow(address);
+		return row==null ? null : _project.defs.getEntityDef(null, row.__identifier);
+	}
+
+	public function getLinkTarget(i:Int, center:Bool):Null<{level:Level, x:Int, y:Int}> {
+		var address = _project.deferredReference(getEntityRefIid(i));
+		if( address!=null ) {
+			var level = _project.getLevelAnywhere(null,address.levelIid);
+			var link:Array<Int> = _project.deferredRow(address)?.link;
+			if( link!=null )
+				return {level:level, x:link[center ? 2 : 0], y:link[center ? 3 : 1]};
+			// Pre-index archives need the target once to discover its coordinates.
+			if( !Editor.ME.tryLoadLevel(level) ) return null;
+		}
+		var target = getEntityRefInstance(i);
+		return target==null ? null : {
+			level:target._li.level,
+			x:(center ? target.centerX : target.x) + target._li.pxTotalOffsetX,
+			y:(center ? target.centerY : target.y) + target._li.pxTotalOffsetY,
+		};
+	}
+
 	public function getEntityRefForDisplay(arrayIdx:Int, ?checkLevel:Level) : String {
+		var address = _project.deferredReference(getEntityRefIid(arrayIdx));
+		if( address!=null ) {
+			var level = _project.getLevelAnywhere(null,address.levelIid);
+			var targetDef = deferredEntityDef(address);
+			return (targetDef==null ? "Entity" : targetDef.identifier)
+				+ (checkLevel!=level ? " in "+level.identifier : "");
+		}
 		var ei = getEntityRefInstance(arrayIdx);
 		if( ei==null )
 			return "Lost reference!";
@@ -641,34 +665,11 @@ class FieldInstance {
 		_project.unregisterReverseIidRef(sourceEi, oldTargetEi);
 
 		parseValue(arrayIdx, targetEi.iid);
+		if( oldTargetEi!=targetEi )
+			sourceEi._li.level?.invalidateJsonCache();
 		_project.registerReverseIidRef(sourceEi.iid, targetEi.iid);
 
-		// Apply symmetry
-		if( def.symmetricalRef && targetEi.hasField(def) ) {
-			var targetFi = targetEi.getFieldInstance(def, false);
-			if( !def.isArray ) {
-				// Single value
-				if( targetFi.getEntityRefIid(arrayIdx)!=sourceEi.iid) {
-					targetFi.parseValue(arrayIdx, sourceEi.iid);
-					_project.registerReverseIidRef(targetEi.iid, sourceEi.iid);
-				}
-			}
-			else {
-				// Array
-				var found = false;
-				for(i in 0...targetFi.getArrayLength())
-					if( targetFi.getEntityRefIid(i)==sourceEi.iid ) {
-						found = true;
-						break;
-					}
-				if( !found ) {
-					targetFi.addArrayValue();
-					targetFi.parseValue(targetFi.getArrayLength()-1, sourceEi.iid);
-					_project.registerReverseIidRef(targetEi.iid, sourceEi.iid);
-				}
-			}
-		}
-		// setSymmetricalRef(arrayIdx, sourceEi);
+		setSymmetricalRef(arrayIdx, sourceEi, targetEi);
 
 		// Tidy lost symmetries
 		if( oldTargetEi!=null )
@@ -813,8 +814,10 @@ class FieldInstance {
 			case F_EntityRef:
 				var i = 0;
 				while( i<getArrayLength() ) {
-					if( !valueIsNull(i) && getEntityRefInstance(i)==null ) {
+					var iid = getEntityRefIid(i);
+					if( iid!=null && p.deferredReference(iid)==null && p.getEntityInstanceByIid(iid)==null ) {
 						App.LOG.add("tidy", 'Removed lost reference in $this');
+						anyChange = true;
 						if( def.isArray ) {
 							removeArrayValue(i);
 							i--;

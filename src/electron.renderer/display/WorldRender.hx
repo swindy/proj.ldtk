@@ -1006,7 +1006,7 @@ class WorldRender extends dn.Process {
 		if( l==null )
 			throw "Unknown level";
 
-		if( !editor.worldLayoutMode )
+		if( !editor.worldLayoutMode || !editor.tryLoadLevel(l) )
 			return;
 
 		App.LOG.render('Rendering world level $l...');

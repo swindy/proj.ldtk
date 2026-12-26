@@ -2,6 +2,9 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
 const {Events:events,EventLibrary}=require('./rpg-haxe.cjs')
+const storage=require('../../app/assets/project-storage.cjs')
+const zip=require('../../app/assets/project-zip.cjs')
+const entities=require('../../app/assets/project-entities.cjs')
 const runtime=process.env.TUN_GAME || 'D:/workspace-unity/proj.tun/Game'
 const protocol=name=>JSON.parse(fs.readFileSync(path.join(runtime,'protocol',name+'.json')))
 function fixture(){
@@ -78,4 +81,46 @@ test('strict protocol versions and transfer targets in external world levels',t=
   target.levelIid='level'
   target.entityIid='npc'
   assert.throws(()=>events.validate(p,data),/entityIid/)
+})
+
+test('event bindings and transfers read only missing ZIP summaries and keep cached rows immutable',t=>{
+  const file=fixture()
+  t.after(()=>fs.rmSync(path.dirname(file),{recursive:true,force:true}))
+  const levels=[
+    {iid:'town',identifier:'Town',layerInstances:[{iid:'actors',entityInstances:[
+      {iid:'npc',__identifier:'NPC',__grid:[2,3],fieldInstances:[{__identifier:'eventId',__type:'String',__value:'portal'}]}
+    ]}]},
+    {iid:'empty',identifier:'Empty',layerInstances:[]},
+    {iid:'cave',identifier:'Cave',layerInstances:[{iid:'markers',entityInstances:[
+      {iid:'entry',__identifier:'SpawnPoint',__grid:[4,5],fieldInstances:[]}
+    ]}]}
+  ]
+  const headers=levels.map(({iid,identifier})=>({iid,identifier,layerInstances:null,externalRelPath:iid+'.ldtkl'}))
+  const main={levels:[],externalLevels:true,worlds:[{levels:headers.slice(0,2)},{levels:headers.slice(2)}]}
+  const index=entities.open(null)
+  for(const level of levels.slice(0,2)) index.set(level.iid,entities.summarize(level))
+  zip.pack(file,new Map([
+    ['project.ldtk',JSON.stringify(main)],
+    [entities.ENTRY,index.serialize(levels.map(l=>l.iid))],
+    ...levels.map(l=>[l.iid+'.ldtkl',JSON.stringify(l)])
+  ]),{format:'ldtk-zip-prototype',version:1,project:'project.ldtk'})
+  const session=storage.create(file)
+  try {
+    const cached=Object.freeze(session.entityRows('town')[0])
+    const rows=events.entities(session.workPath)
+    assert.deepEqual(rows.map(r=>[r.iid,r.level,r.levelIid]),[['npc','Town','town'],['entry','Cave','cave']])
+    assert.equal(events.field(rows[0],'eventId'),'portal')
+    assert.equal(Object.hasOwn(cached,'level'),false)
+    assert.equal(Object.hasOwn(cached,'levelIid'),false)
+    assert.equal(session.stats().reads,1)
+    assert.deepEqual(events.entities(session.workPath),rows)
+    const page={trigger:'ActionButton',conditions:[],commands:[{type:'Transfer',levelIid:'cave',entityIid:'entry'}]}
+    events.save(session.workPath,{version:1,events:[{version:1,id:'portal',pages:[page]}],bindings:{npc:'portal'}})
+    assert.equal(session.stats().reads,1)
+  } finally { session.close() }
+  const reopened=storage.create(file)
+  try {
+    events.beforePlay(reopened.workPath)
+    assert.equal(reopened.stats().reads,0)
+  } finally { reopened.close() }
 })

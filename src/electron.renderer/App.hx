@@ -154,6 +154,10 @@ class App extends dn.Process {
 			#if debug
 			if( fixture!=null ) {
 				settings.v.lastKnownVersion = Const.getAppVersionStr();
+				if( fixture.name=="archive-cache" )
+					js.Browser.window.setTimeout(()->{
+						IpcRenderer.invoke("playtest:result",{status:"failed",message:"Cache test stalled: "+js.Browser.document.body.innerText.substr(-650)});
+					},45000);
 				js.Browser.window.addEventListener("error", (err:Dynamic)->{
 					IpcRenderer.invoke("playtest:result",{status:"failed",message:Std.string(err.message)+" "+Std.string(err.error?.stack).substr(0,450)});
 				});
@@ -183,6 +187,10 @@ class App extends dn.Process {
 						var level = p.getLevelAnywhere(null,fixture.levelIid);
 						if( level==null ) {
 							IpcRenderer.invoke("playtest:result",{status:"failed",message:"Missing level"});
+							return;
+						}
+						if( fixture.name=="archive-cache" ) {
+							misc.LevelCacheTest.run(p,level,fixture);
 							return;
 						}
 						page.Editor.ME.selectLevel(level);
@@ -1068,7 +1076,8 @@ class App extends dn.Process {
 				if( err==ProjectNotFound )
 					unregisterRecentProject(filePath);
 				loadPage( ()->new page.Home() );
-			}
+			},
+			levelIndex
 		);
 	}
 

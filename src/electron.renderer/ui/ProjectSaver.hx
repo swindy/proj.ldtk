@@ -156,7 +156,18 @@ class ProjectSaver extends dn.Process {
 			case BeforeSavingActions:
 				if( hasEditor() ) {
 					logState();
-					Editor.ME.ge.emit(BeforeProjectSaving);
+					try {
+						// Definition edits can invalidate unopened levels. Load those
+						// before the event applies changed rules across the project.
+						if( project.archive!=null )
+							for(w in project.worlds)
+							for(l in w.levels)
+								if( !l.isLoaded() && !l.isArchiveClean() ) l.ensureLoaded();
+						Editor.ME.ge.emit(BeforeProjectSaving);
+					}
+					catch(e:Dynamic) {
+						error(L.untranslated(StringTools.htmlEscape(Std.string(e))));
+					}
 				}
 				else
 					beginNextState();
@@ -184,6 +195,10 @@ class ProjectSaver extends dn.Process {
 					beginNextState();
 
 			case CheckLevelCache:
+				if( project.archive!=null ) {
+					beginNextState();
+					return;
+				}
 				// Rebuild levels cache if necessary
 				var ops : Array<ui.modal.Progress.ProgressOp> = [];
 				for(w in project.worlds)
@@ -208,8 +223,10 @@ class ProjectSaver extends dn.Process {
 							var json = prepareProjectSavingData(project,true).projectJsonStr;
 							if( packageCopy!=null )
 								ProjectStorage.convert(project.workPath, packageCopy, json);
-							else
+							else {
 								project.archive.save(project.filePath.full, json);
+								project.markArchiveSaved();
+							}
 						}
 						catch(e:Dynamic) {
 							failed = Std.string(e);
@@ -704,7 +721,7 @@ class ProjectSaver extends dn.Process {
 
 		if( !project.externalLevels || forceSingleFile ) {
 			// Full single JSON
-			savingData.projectJsonStr = jsonStringify( project, project.toJson() );
+			savingData.projectJsonStr = jsonStringify( project, project.toJson(forceSingleFile && project.archive!=null) );
 		}
 		else {
 			// Separate level JSONs

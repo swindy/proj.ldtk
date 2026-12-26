@@ -64,6 +64,7 @@ class WorldTool extends dn.Process {
 			var l = getLevelAt(m.worldX, m.worldY);
 			if( l!=null ) {
 				editor.selectLevel(l);
+				if( editor.curLevel!=l ) return;
 				// Duplicate
 				ctx.addAction({
 					label: L.t._("Duplicate"),
@@ -91,6 +92,7 @@ class WorldTool extends dn.Process {
 							return;
 						}
 						var closest = curWorld.getClosestLevelFrom(l);
+						if( !editor.tryLoadLevel(closest) ) return;
 						new ui.LastChance(L.t._('Level ::id:: removed', {id:l.identifier}), project);
 						for(nl in l.getNeighbours())
 							editor.invalidateLevelCache(nl);
@@ -129,7 +131,8 @@ class WorldTool extends dn.Process {
 							enable: ()->!l.isInWorld(w),
 							cb: ()->{
 								if( l.moveToWorld(w) ) {
-									editor.selectWorld(w,true);
+									editor.ge.emit(LevelSettingsChanged(l));
+									editor.selectWorld(w,true,l);
 									editor.setWorldMode(true, false, true);
 									editor.selectLevel(l);
 									editor.camera.fit(true);

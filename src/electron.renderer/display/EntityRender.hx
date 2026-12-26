@@ -310,7 +310,25 @@ class EntityRender extends dn.Process {
 
 
 		// Render ref links from entities in different levels
-		for(refEi in ei._project.getEntityInstancesReferingTo(ei)) {
+		function drawIncoming(level:data.Level, fd:data.def.FieldDef, col:Int, x:Int, y:Int) {
+			var same = ei._li.level.worldDepth==level.worldDepth && ei._li.level.isInWorld(level._world);
+			FieldInstanceRender.renderRefLink(
+				fieldGraphics, col, x + level.worldX - ei.worldX, y + level.worldY - ei.worldY,
+				ei.getRefAttachX(fd) - ei.x + ei._li.pxTotalOffsetX,
+				ei.getRefAttachY(fd) - ei.y + ei._li.pxTotalOffsetY,
+				1, fd.editorLinkStyle, same ? Full : CutAtTarget
+			);
+		}
+		function drawDeferred(level:data.Level, row:Dynamic) {
+			if( row?.link==null || row.refFields==null ) return;
+			var idx = (row.refs:Array<String>).indexOf(ei.iid);
+			if( idx<0 || row.refFields[idx]==null ) return;
+			var fd = ei._project.defs.getFieldDef(row.refFields[idx]);
+			if( fd==null || !fd.refLinkIsDisplayed() ) return;
+			var pos = fd.editorDisplayMode==RefLinkBetweenCenters ? 2 : 0;
+			drawIncoming(level,fd,row.color ?? color,row.link[pos],row.link[pos+1]);
+		}
+		for(refEi in ei._project.getEntityInstancesReferingTo(ei,drawDeferred)) {
 			if( refEi._li.level==ei._li.level )
 				continue;
 
@@ -318,16 +336,9 @@ class EntityRender extends dn.Process {
 			if( fi==null || !fi.def.refLinkIsDisplayed() )
 				continue;
 
-			var col = refEi.getSmartColor(false);
-			var refX = refEi.getWorldRefAttachX(fi.def) - ei.worldX + refEi._li.pxTotalOffsetX;
-			var refY = refEi.getWorldRefAttachY(fi.def) - ei.worldY + refEi._li.pxTotalOffsetY;
-			var thisX = ei.getRefAttachX(fi.def) - ei.x + ei._li.pxTotalOffsetX;
-			var thisY = ei.getRefAttachY(fi.def) - ei.y + ei._li.pxTotalOffsetY;
-			FieldInstanceRender.renderRefLink(
-				fieldGraphics, col, refX, refY, thisX, thisY, 1,
-				fi.def.editorLinkStyle,
-				ei.isInSameSpaceAs(refEi) ? Full : CutAtTarget
-			);
+			drawIncoming(refEi._li.level,fi.def,refEi.getSmartColor(false),
+				refEi.getRefAttachX(fi.def) + refEi._li.pxTotalOffsetX,
+				refEi.getRefAttachY(fi.def) + refEi._li.pxTotalOffsetY);
 		}
 
 		// Identifier label

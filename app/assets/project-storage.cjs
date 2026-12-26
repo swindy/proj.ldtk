@@ -1,11 +1,12 @@
 // The editor's image loaders, watchers and RPG tools require real paths.
-// Only the editor gets a private working tree. The game reads the archive directly.
+// Only referenced assets get real paths. Level bodies always stay in the ZIP.
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const {randomUUID} = require('node:crypto')
 const zip = require('./project-zip.cjs')
 const resources = require('./project-resources.cjs')
+const entities = require('./project-entities.cjs')
 
 const sessions = new Map()
 if (typeof window !== 'undefined') {
@@ -21,22 +22,20 @@ function readMain(file) {
   finally { reader.close() }
 }
 
-function extract(reader, root, standard = false) {
+function extract(reader, root) {
   resources.validateArchive(reader)
   const paths = new Map()
   // Standalone LDtk expects the level directory to match the main file stem.
-  if (standard) {
-    const project = JSON.parse(reader.read(reader.project))
-    const levels = [...(project.levels || []), ...(project.worlds || []).flatMap(w => w.levels || [])]
-    for (const [index,level] of levels.entries()) if (level.externalRelPath) {
-      const dest = path.parse(reader.project).name + '/level-' + index + '.ldtkl'
-      paths.set(level.externalRelPath,dest)
-      level.externalRelPath = dest
-    }
-    fs.writeFileSync(path.join(root,reader.project), JSON.stringify(project,null,2), {flag:'wx'})
+  const project = JSON.parse(reader.read(reader.project))
+  const levels = [...(project.levels || []), ...(project.worlds || []).flatMap(w => w.levels || [])]
+  for (const [index,level] of levels.entries()) if (level.externalRelPath) {
+    const dest = path.parse(reader.project).name + '/level-' + index + '.ldtkl'
+    paths.set(level.externalRelPath,dest)
+    level.externalRelPath = dest
   }
+  fs.writeFileSync(path.join(root,reader.project), JSON.stringify(project,null,2), {flag:'wx'})
   for (const name of reader.names()) {
-    if (name === 'manifest.json' || (standard && name === reader.project)) continue
+    if (name === 'manifest.json' || name === reader.project || name === entities.ENTRY) continue
     const target = path.join(root, paths.get(name) || name)
     fs.mkdirSync(path.dirname(target), {recursive:true})
     fs.writeFileSync(target, reader.read(name), {flag:'wx'})
@@ -49,7 +48,7 @@ function exportJson(file, parent) {
   const root = path.join(parent, path.parse(file).name + '-json')
   try {
     fs.mkdirSync(root)
-    try { extract(reader, root, true) }
+    try { extract(reader, root) }
     catch (error) {
       fs.rmSync(root, {recursive:true, force:true})
       throw error
@@ -68,22 +67,40 @@ function stamp(file) {
   return [s.dev,s.ino,s.size,s.mtimeNs].join('-')
 }
 
+function mount(reader, root, created) {
+  const seen = new Set()
+  try {
+    return resources.openArchive(reader,name => {
+      if (seen.has(name)) return
+      const target = path.join(root,name)
+      if (!fs.existsSync(target)) {
+        fs.mkdirSync(path.dirname(target),{recursive:true})
+        fs.writeFileSync(target,reader.read(name),{flag:'wx'})
+        created?.push(target)
+      }
+      seen.add(name)
+    })
+  } catch (error) {
+    reader.close()
+    throw error
+  }
+}
+
 // New projects start empty so an unrelated game/ folder next to the chosen
 // destination cannot silently become part of the new project.
 function create(file) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ldtk-editor-'))
   let project = 'project.ldtk'
-  let current = null, revision = null
+  let current = null, archive = null
+  const counts = {reads:0, copied:0, written:0}
   if (file) {
     try {
       current = path.resolve(file)
-      revision = stamp(current)
-      const reader = zip.open(current)
-      try {
-        project = reader.project
-        extract(reader, root)
-      } finally { reader.close() }
+      archive = mount(zip.open(current),root)
+      project = archive.zip.project
+      fs.writeFileSync(path.join(root,project),archive.main,{flag:'wx'})
     } catch (error) {
+      archive?.zip.close()
       fs.rmSync(root, {recursive:true,force:true})
       throw error
     }
@@ -92,8 +109,30 @@ function create(file) {
   const pending = new Map()
   function close() {
     if (!sessions.delete(workPath)) return
+    archive?.zip.close()
+    archive = null
     try { fs.rmSync(root, {recursive:true,force:true,maxRetries:2}) }
     catch (error) { console.warn('LDtk editor cache:', error.message) }
+  }
+
+  function readLevel(iid) {
+    if (!archive) throw Error('工程未保存或已关闭')
+    counts.reads++
+    return archive.readLevel(iid)
+  }
+
+  function levelPath(iid) {
+    return archive?.headers.get(iid)?.externalRelPath ?? null
+  }
+
+  function levelHeader(iid) {
+    const header = archive?.headers.get(iid)
+    if (!header) throw Error('工程包中不存在关卡 · ' + iid)
+    return JSON.parse(JSON.stringify(header))
+  }
+
+  function entityRows(iid) {
+    return archive?.index.rows(iid) ?? null
   }
 
   function importFile(file) {
@@ -103,12 +142,18 @@ function create(file) {
     const data = fs.readFileSync(file)
     const parts = path.parse(file)
     const dir = path.join(root,'resources')
+    // An unopened level may already own this name even when its asset has
+    // never been extracted. Match the ZIP writer's path comparison rules.
+    const key = name => name.normalize('NFC').toUpperCase()
+    const existing = new Set(archive?.zip.names().map(key))
     fs.mkdirSync(dir,{recursive:true})
     for (let i=0;;i++) {
       const name = i ? parts.name + '-' + i + parts.ext : parts.base
       const target = path.join(dir,name)
-      if (!fs.existsSync(target)) fs.writeFileSync(target,data,{flag:'wx'})
-      else if (!fs.readFileSync(target).equals(data)) continue
+      if (!fs.existsSync(target)) {
+        if (existing.has(key('resources/' + name))) continue
+        fs.writeFileSync(target,data,{flag:'wx'})
+      } else if (!fs.readFileSync(target).equals(data)) continue
       return 'resources/' + name
     }
   }
@@ -116,20 +161,45 @@ function create(file) {
   function save(target, projectJson, copyOnly = false) {
     if (!sessions.has(workPath)) throw Error('工程已关闭')
     const dest = path.resolve(target)
-    if (current === dest && fs.existsSync(dest) && stamp(dest) !== revision)
-      throw Error('工程已在其他窗口修改，请另存为新文件')
-    const {entries,manifest} = resources.collect(workPath,{projectJson})
+    const inPlace = current && path.relative(current,dest) === ''
+    if (inPlace && copyOnly) throw Error('工程副本不能覆盖当前工程')
+    function checkRevision() {
+      if (inPlace && fs.existsSync(dest) && stamp(dest) !== archive.zip.revision)
+        throw Error('工程已在其他窗口修改，请另存为新文件')
+    }
+    checkRevision()
+    const {entries,manifest,main,copied,written} = resources.collect(workPath,{projectJson,previous:archive})
     // A map event may create an entity and change its binding in one save.
-    for (const [tmp,edit] of pending) entries.set(edit.name,fs.readFileSync(tmp))
+    for (const [tmp,edit] of pending) {
+      const body = fs.readFileSync(tmp)
+      entries.set(edit.name,archive ? archive.zip.reuse(edit.name,body) : body)
+    }
+    if (copyOnly) return zip.pack(dest,entries,manifest)
     const temp = workPath + '.' + randomUUID() + '.tmp'
+    const created = []
+    let staged = false
     try {
-      if (projectJson != null && !copyOnly) fs.writeFileSync(temp,projectJson,{flag:'wx'})
-      zip.pack(dest,entries,manifest)
-      if (copyOnly) return
+      fs.writeFileSync(temp,main,{flag:'wx'})
+      const next = zip.pack(dest,entries,manifest,reader => {
+        const snapshot = mount(reader,root,created)
+        checkRevision()
+        fs.renameSync(temp,workPath)
+        staged = true
+        return snapshot
+      })
+      archive?.zip.close()
+      archive = next
       current = dest
-      revision = stamp(dest)
-      if (projectJson != null) fs.renameSync(temp,workPath)
+      counts.copied = copied
+      counts.written = written
       for (const edit of pending.values()) edit.packed = true
+    } catch (error) {
+      if (staged) {
+        if (archive) fs.writeFileSync(workPath,archive.main)
+        else fs.unlinkSync(workPath)
+      }
+      for (const name of created) fs.unlinkSync(name)
+      throw error
     } finally {
       if (fs.existsSync(temp)) fs.unlinkSync(temp)
     }
@@ -150,9 +220,21 @@ function create(file) {
       }
     }
   }
-  const session = {workPath, close, importFile, save, publish, pending}
+  const session = {workPath, close, importFile, save, publish, pending,
+    readLevel,levelPath,levelHeader,entityRows,stats:()=>({...counts})}
   sessions.set(workPath,session)
   return session
+}
+
+function readLevel(workPath,header) {
+  if (header.layerInstances != null || !header.externalRelPath) return header
+  const session = sessions.get(path.resolve(workPath))
+  if (session) return session.readLevel(header.iid ?? header.identifier)
+  return JSON.parse(fs.readFileSync(path.resolve(path.dirname(workPath),header.externalRelPath),'utf8'))
+}
+
+function entityRows(workPath,iid) {
+  return sessions.get(path.resolve(workPath))?.entityRows(iid) ?? null
 }
 
 function stageEvents(workPath,tmp) {
@@ -167,4 +249,4 @@ function publish(workPath,tmp,target) {
   else fs.renameSync(tmp,target)
 }
 
-module.exports = {isZip:zip.isZip, readMain, create, convert, exportJson, stageEvents, cancelEvents, publish}
+module.exports = {isZip:zip.isZip, readMain, readLevel, entityRows, create, convert, exportJson, stageEvents, cancelEvents, publish}

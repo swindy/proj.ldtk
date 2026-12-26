@@ -34,7 +34,7 @@ class World {
 	}
 
 
-	public function toJson() : ldtk.Json.WorldJson {
+	public function toJson(archiveSave=false) : ldtk.Json.WorldJson {
 		return {
 			iid: iid,
 			identifier: identifier,
@@ -43,7 +43,7 @@ class World {
 			worldGridWidth: worldGridWidth,
 			worldGridHeight: worldGridHeight,
 			worldLayout: JsonTools.writeEnum(worldLayout, false),
-			levels: levels.map( l->l.toJson() ),
+			levels: levels.map( l->archiveSave ? l.toArchiveJson() : l.toJson() ),
 		}
 	}
 
@@ -187,6 +187,7 @@ class World {
 
 		// Pick unique identifier
 		copy.identifier = _project.fixUniqueIdStr(l.identifier, (id)->_project.isLevelIdentifierUnique(id));
+		copy.invalidateJsonCache();
 
 		levels.insert( dn.Lib.getArrayIndex(l,levels)+1, copy );
 		tidy(_project);
@@ -266,12 +267,13 @@ class World {
 	}
 
 	public function removeLevel(l:Level) {
-		if( !levels.remove(l) )
-			throw "Level not found in this Project";
+		if( !levels.contains(l) ) throw "Level not found in this Project";
+		l.ensureLoaded();
+		_project.updateEntityReferences([for(li in l.layerInstances) for(ei in li.entityInstances) ei.iid=>true],true);
+		levels.remove(l);
 
 		for(li in l.layerInstances)
 		for(ei in li.entityInstances) {
-			_project.removeAnyFieldRefsTo(ei);
 			_project.unregisterEntityIid(ei.iid);
 			_project.unregisterAllReverseIidRefsFor(ei);
 		}

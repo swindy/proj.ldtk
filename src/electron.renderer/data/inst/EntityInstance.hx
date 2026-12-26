@@ -257,7 +257,8 @@ class EntityInstance {
 			getFieldInstance(fd,true);
 
 		for(fi in fieldInstances)
-			fi.tidy(_project, li);
+			if( fi.tidy(_project, li) )
+				anyChange = true;
 
 
 
@@ -352,10 +353,11 @@ class EntityInstance {
 				var targetEi = fi.getEntityRefInstance(i);
 				if( targetEi==null || !targetEi.hasEntityRefTo(this, fd) ) {
 					fi.removeArrayValue(i);
-					if( targetEi==null )
+					_li.level?.invalidateJsonCache();
+					if( targetEi!=null ) {
 						_project.unregisterReverseIidRef(this, targetEi);
-					else
 						needFieldsTidy = true;
+					}
 				}
 				else
 					i++;

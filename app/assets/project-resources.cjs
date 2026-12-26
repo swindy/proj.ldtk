@@ -3,6 +3,9 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const {createHash} = require('node:crypto')
+const entities = require('./project-entities.cjs')
+
+const sidecars = ['game/events.json','game/database.json','atlas/actors.png','atlas/portraits.png']
 
 function json(bytes, name) {
   try {
@@ -89,46 +92,79 @@ function animations(data, map) {
 
 // A plain user project may refer to ../shared/foo.png. A ZIP must never use a
 // path from its JSON to read a file outside the extracted project.
-function validateArchive(zip) {
+function openArchive(zip, materialize = () => {}) {
   const names = new Set(zip.names())
+  const headers = new Map(), levelNames = new Set()
   function requireEntry(name) {
     if (typeof name !== 'string' || /[\\:\0]/.test(name) ||
         name.split('/').some(part => !part || part === '..' || part === '.') || !names.has(name))
       throw Error('工程包中的资源路径无效或文件缺失 · ' + name)
     return name
   }
-  const project = json(zip.read(requireEntry(zip.project)), zip.project)
-  const visit = projectPaths(project, requireEntry)
-  const seen = new Set()
+  function resource(name) {
+    requireEntry(name)
+    if (/\.ldtkl$/i.test(name) || name === entities.ENTRY || name === 'manifest.json' || name === zip.project)
+      throw Error('工程包中的资源路径无效 · ' + name)
+    materialize(name)
+    return name
+  }
+  const main = zip.read(requireEntry(zip.project))
+  const project = json(main, zip.project)
+  const visit = projectPaths(project, resource)
   for (const header of levels(project)) {
+    const id = header.iid ?? header.identifier
+    if (!id || headers.has(id)) throw Error('工程包中关卡标识重复或无效 · ' + id)
+    headers.set(id,header)
     visit(header)
     if (header.externalRelPath) {
       if (!project.externalLevels) throw Error('关卡存储模式不一致 · ' + header.identifier)
       const name = requireEntry(header.externalRelPath)
-      if (seen.has(name)) throw Error('关卡文件被多次引用 · ' + name)
-      seen.add(name)
-      const level = json(zip.read(name), name)
-      checkLevel(header, level)
-      if (level.externalRelPath) requireEntry(level.externalRelPath)
-      visit(level)
+      if (!/\.ldtkl$/i.test(name)) throw Error('关卡路径无效 · ' + name)
+      if (levelNames.has(name)) throw Error('关卡文件被多次引用 · ' + name)
+      levelNames.add(name)
     } else {
       if (project.externalLevels) throw Error('关卡缺少独立文件 · ' + header.identifier)
       checkLevel(header, header)
     }
   }
-  if (names.has('game/database.json')) animations(zip.read('game/database.json'), requireEntry)
+  for (const name of sidecars) if (names.has(name)) resource(name)
+  if (names.has('game/database.json')) animations(zip.read('game/database.json'), resource)
   for (const key of ['hd2d', 'tilemap'])
     if (zip.manifest?.[key]) requireEntry(zip.manifest[key])
+  const index = entities.open(zip)
+  function readLevel(iid) {
+    const header = headers.get(iid)
+    if (!header) throw Error('工程包中不存在关卡 · ' + iid)
+    const name = header.externalRelPath
+    const level = name ? json(zip.read(name), name) : JSON.parse(JSON.stringify(header))
+    checkLevel(header, level)
+    if (level.externalRelPath) requireEntry(level.externalRelPath)
+    visit(level)
+    index.set(iid,entities.summarize(level))
+    return level
+  }
+  return {zip,main,headers,levelNames,index,readLevel}
+}
+
+// Standard export remains a full validation pass. Mounting the same project
+// in the editor never requests a level payload until readLevel(iid).
+function validateArchive(zip) {
+  const archive = openArchive(zip)
+  for (const iid of archive.headers.keys()) archive.readLevel(iid)
 }
 
 function collect(projectPath, options = {}) {
   const stage = path.dirname(path.resolve(projectPath))
   const source = path.resolve(options.sourceDir || stage)
   const project = json(options.projectJson ?? fs.readFileSync(projectPath), projectPath)
+  const previous = options.previous
+  const index = previous ? previous.index.fork() : entities.open(null)
+  const live = new Set()
+  let copied = 0, written = 0
   const manifest = {format:'ldtk-zip', version:1, project:'project.ldtk'}
   const entries = new Map()
   const imported = new Map()
-  const reserved = new Set(['manifest.json', manifest.project])
+  const reserved = new Set(['manifest.json', manifest.project, entities.ENTRY])
 
   function add(name, data) {
     if (entries.has(name)) throw Error('工程包中存在重名文件 · ' + name)
@@ -157,16 +193,32 @@ function collect(projectPath, options = {}) {
       const id = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
       rel = 'resources/' + id + '/' + path.basename(file)
     }
-    const previous = entries.get(rel)
-    if (!Buffer.isBuffer(previous) || !bytes.equals(previous)) add(rel, bytes)
+    const existing = entries.get(rel)
+    if (!Buffer.isBuffer(existing) || !bytes.equals(existing)) add(rel, bytes)
     imported.set(key, rel)
     return rel
   }
 
   const visit = projectPaths(project, resource)
   for (const header of levels(project)) {
+    const iid = header.iid ?? header.identifier
+    if (iid && live.has(iid)) throw Error('工程包中关卡标识重复 · ' + iid)
+    if (iid) live.add(iid)
+    const old = previous?.headers.get(iid)
+    if (previous && !Array.isArray(header.layerInstances)) {
+      if (!old?.externalRelPath) throw Error('关卡缺少数据 · ' + iid)
+      // Placeholders can contain just the IID. Always take the full header
+      // and backing name from the last successful save, not the caller.
+      for (const key of Object.keys(header)) delete header[key]
+      Object.assign(header,old)
+      add(old.externalRelPath,previous.zip.raw(old.externalRelPath))
+      copied++
+      continue
+    }
     let level = header
-    const rel = header.externalRelPath?.replaceAll('\\', '/')
+    // A duplicate of an existing level may still carry its source path.
+    // In an active session only the matching IID owns the backing name.
+    const rel = previous ? old?.externalRelPath : header.externalRelPath?.replaceAll('\\', '/')
     if (!Array.isArray(header.layerInstances) && rel) {
       const match = locate(rel, stage, source)
       if (!match) throw Error('缺少外部关卡 · ' + rel)
@@ -181,16 +233,23 @@ function collect(projectPath, options = {}) {
     if (!keep && (id == null || !/^[\w-]+$/.test(id))) throw Error('无效关卡标识 · ' + id)
     const name = keep ? rel : 'levels/' + id + '.ldtkl'
     level.externalRelPath = null
-    add(name, JSON.stringify(level))
+    if (iid) index.set(iid,entities.summarize(level))
+    const body = JSON.stringify(level)
+    const value = previous ? previous.zip.reuse(name,body) : body
+    if (value === body) written++
+    else copied++
+    add(name, value)
     header.externalRelPath = name
     header.layerInstances = null
   }
   project.externalLevels = true
-  add(manifest.project, JSON.stringify(project))
+  const main = JSON.stringify(project)
+  add(manifest.project, main)
+  add(entities.ENTRY, index.serialize(live))
 
   // Sidecars owned by the RPG editor. Do not archive the whole parent directory
   // (it can contain unrelated projects, machine settings and LDtk backups).
-  for (const name of ['game/events.json', 'game/database.json', 'atlas/actors.png', 'atlas/portraits.png']) {
+  for (const name of sidecars) {
     const match = locate(name)
     if (match) resource(name, match)
   }
@@ -210,9 +269,24 @@ function collect(projectPath, options = {}) {
     }
   }
   baked('baked')
+  if (previous) {
+    // Unopened levels can reference assets the working directory has never
+    // seen. Preserve those byte-for-byte, excluding deleted level entries.
+    for (const name of previous.zip.names()) {
+      if (name === 'manifest.json' || name === previous.zip.project || previous.levelNames.has(name) || entries.has(name))
+        continue
+      const asset = path.join(stage,name)
+      if (fs.existsSync(asset)) add(name,fs.readFileSync(asset))
+      else add(name,previous.zip.raw(name))
+    }
+    // Level bodies already went through reuse() for the per-save counters.
+    for (const [name,value] of entries)
+      if (Buffer.isBuffer(value) || (typeof value === 'string' && !previous.levelNames.has(name)))
+        entries.set(name,previous.zip.reuse(name,value))
+  }
   if (entries.has('baked/ldtk/ldtk-bundle.json')) manifest.hd2d = 'baked/ldtk/ldtk-bundle.json'
   if (entries.has('baked/place_127/manifest.json')) manifest.tilemap = 'baked/place_127/manifest.json'
-  return {entries, manifest}
+  return {entries, manifest, main, copied, written}
 }
 
-module.exports = {collect, validateArchive}
+module.exports = {collect, openArchive, validateArchive}

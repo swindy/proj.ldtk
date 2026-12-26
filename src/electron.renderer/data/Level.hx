@@ -15,7 +15,18 @@ class Level {
 	public var worldDepth : Int;
 	public var pxWid : Int;
 	public var pxHei : Int;
-	public var layerInstances : Array<data.inst.LayerInstance> = [];
+	// Keep the Level itself stable: the browser, camera and history hold its identity.
+	// A null layer array means the archive still owns the only copy of the body.
+	var layers:Null<Array<data.inst.LayerInstance>> = [];
+	public var layerInstances(get,never):Array<data.inst.LayerInstance>;
+	inline function get_layerInstances() {
+		if( layers==null ) ensureLoaded();
+		return layers;
+	}
+	public inline function isLoaded() return layers!=null;
+	var archived = false;
+	public inline function isArchiveClean() return archived;
+	public var lastUse(default,null) = 0;
 	public var fieldInstances : Map<Int, data.inst.FieldInstance> = new Map();
 
 	public var externalRelPath: Null<String>;
@@ -38,7 +49,7 @@ class Level {
 
 
 	@:allow(data.Project, data.World)
-	private function new(project:Project, world:World, wid:Int, hei:Int, uid:Int, iid:String) {
+	private function new(project:Project, world:World, wid:Int, hei:Int, uid:Int, iid:String, initLayers=true) {
 		this.uid = uid;
 		this.iid = iid;
 		worldX = worldY = 0;
@@ -53,8 +64,67 @@ class Level {
 		this.bgColor = null;
 		useAutoIdentifier = true;
 
-		for(ld in _project.defs.layers)
-			createLayerInstance(ld);
+		if( initLayers )
+			for(ld in _project.defs.layers)
+				createLayerInstance(ld);
+	}
+
+	public function ensureLoaded() {
+		if( _project.archive==null ) return;
+		lastUse = _project.touchLevel();
+		if( isLoaded() ) return;
+
+		var clean = archived;
+		try {
+			var json = _project.archive.readLevel(iid);
+			var loaded = [];
+			for( layer in json.layerInstances ) {
+				if( layer.levelId!=uid ) throw "Layer belongs to a different level";
+				if( _project.defs.getLayerDef(layer.layerDefUid)==null ) {
+					if( clean ) throw "Missing layer definition "+layer.layerDefUid;
+					continue; // deleted while this level was unloaded
+				}
+				// EntityInstance.fromJson needs the definition for default dimensions.
+				if( !clean && layer.entityInstances.length>0 )
+					layer.entityInstances = layer.entityInstances.filter(e->_project.defs.getEntityDef(e.defUid)!=null);
+				loaded.push(data.inst.LayerInstance.fromJson(_project,layer));
+			}
+			// Publish all layers together before resolving cyclic entity references.
+			layers = loaded;
+			for(li in layers)
+			for(ei in li.entityInstances)
+				_project.registerEntityInstance(ei);
+			tidyLayers();
+			invalidateCachedError();
+		}
+		catch(e:Dynamic) {
+			if( layers!=null ) releaseLayers();
+			archived = clean;
+			throw 'Cannot load $identifier: '+Std.string(e);
+		}
+	}
+
+	@:allow(data.Project)
+	function releaseLayers() {
+		for(li in layers)
+		for(ei in li.entityInstances)
+			_project.unregisterEntityIid(ei.iid);
+		layers = null;
+		_cachedJson = null;
+		invalidateCachedError();
+	}
+
+	// Only the archive writer accepts a reference in place of a full LevelJson.
+	// It recovers the complete header by IID from the open snapshot.
+	public function toArchiveJson():ldtk.Json.LevelJson {
+		if( archived ) return cast { iid:iid, externalRelPath:externalRelPath };
+		return toJson();
+	}
+
+	public function markArchived() {
+		externalRelPath = _project.archive.levelPath(iid);
+		archived = externalRelPath!=null;
+		if( archived ) _cachedJson = null;
 	}
 
 	function set_identifier(id:String) {
@@ -288,7 +358,7 @@ class Level {
 
 		var wid = JsonTools.readInt( json.pxWid, w.defaultLevelWidth );
 		var hei = JsonTools.readInt( json.pxHei, w.defaultLevelHeight );
-		var l = new Level( p, w, wid, hei, JsonTools.readInt(json.uid), json.iid );
+		var l = new Level( p, w, wid, hei, JsonTools.readInt(json.uid), json.iid, false );
 		if( registerToQuickAccess )
 			p.registerLevelQuickAccess(l);
 		l.worldX = JsonTools.readInt( json.worldX, 0 );
@@ -304,7 +374,10 @@ class Level {
 		l.bgPivotX = JsonTools.readFloat(json.bgPivotX, 0.5);
 		l.bgPivotY = JsonTools.readFloat(json.bgPivotY, 0.5);
 
-		l.layerInstances = [];
+		if( p.archive!=null && json.externalRelPath!=null && json.layerInstances==null ) {
+			l.layers = null;
+			l.archived = true;
+		}
 		if( json.layerInstances!=null ) // external levels
 			for( layerJson in JsonTools.readArray(json.layerInstances) ) {
 				var li = data.inst.LayerInstance.fromJson(p, layerJson);
@@ -316,6 +389,8 @@ class Level {
 				var fi = data.inst.FieldInstance.fromJson(p,fieldJson);
 				l.fieldInstances.set(fi.defUid, fi);
 			}
+
+		if( !l.isLoaded() ) return l;
 
 		// Init cache
 		crawlObjectRec(json); // Because haxe.Json.parse unescapes "\n" chars, we need to re-escape them before caching the JSON object
@@ -372,7 +447,10 @@ class Level {
 
 
 	public inline function hasJsonCache() return _cachedJson!=null;
-	public inline function invalidateJsonCache() _cachedJson = null;
+	public inline function invalidateJsonCache() {
+		_cachedJson = null;
+		archived = false;
+	}
 	public function rebuildCache() {
 		_cachedJson = null;
 		toJson();
@@ -390,7 +468,7 @@ class Level {
 	}
 
 	public inline function getDisplayIdentifier() {
-		return identifier + ( hasJsonCache() ? "" : "*" );
+		return identifier + ( (_project.archive==null ? hasJsonCache() : archived) ? "" : "*" );
 	}
 
 	public function getCacheJsonString() : Null<String> {
@@ -598,6 +676,8 @@ class Level {
 			return false;
 
 		var from = _world;
+		_project.updateEntityReferences([for(li in layerInstances) for(ei in li.entityInstances) ei.iid=>true],false);
+		var previousNeighbours = getNeighbours();
 		if( !from.levels.remove(this) )
 			return false;
 
@@ -605,6 +685,9 @@ class Level {
 		_world = target;
 		from.reorganizeWorld();
 		target.reorganizeWorld();
+		invalidateJsonCache();
+		for(l in previousNeighbours.concat(getNeighbours())) l.invalidateJsonCache();
+		_project.initEntityIidsCache();
 		return true;
 	}
 
@@ -614,6 +697,11 @@ class Level {
 		_project.markIidAsUsed(iid);
 		_world = w;
 
+		if( isLoaded() ) tidyLayers();
+		tidyLevelFields(p);
+	}
+
+	function tidyLayers() {
 		// Remove layerInstances without layerDefs
 		var i = 0;
 		while( i<layerInstances.length )
@@ -632,7 +720,7 @@ class Level {
 				var existing = new Map();
 				for(li in layerInstances)
 					existing.set(li.layerDefUid, li);
-				layerInstances = [];
+				layers = [];
 				for(ld in _project.defs.layers)
 					if( existing.exists(ld.uid) )
 						layerInstances.push( existing.get(ld.uid) );
@@ -648,8 +736,9 @@ class Level {
 		for(li in layerInstances)
 			if( li.tidy(_project) )
 				invalidateJsonCache();
+	}
 
-
+	function tidyLevelFields(p:Project) {
 		// Remove field instances whose def was removed
 		for(e in fieldInstances.keyValueIterator())
 			if( e.value.def==null ) {
@@ -705,6 +794,7 @@ class Level {
 
 	var _cachedFirstError : Null<LevelError> = null;
 	public inline function getFirstError() : LevelError {
+		if( !isLoaded() ) return NoError;
 		if( _cachedFirstError!=null )
 			return _cachedFirstError;
 		else {

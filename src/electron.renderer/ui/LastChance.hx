@@ -9,7 +9,7 @@ class LastChance extends dn.Process {
 
 		LastChance.end();
 		CUR = this;
-		var backup = project.toJson();
+		var backup = project.snapshot();
 		var backupPath = project.filePath.full;
 
 		elem = new J("xml#lastChance").clone().children().first();

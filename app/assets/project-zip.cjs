@@ -9,14 +9,32 @@ const LOCAL = 0x04034b50, CENTRAL = 0x02014b50, END = 0x06054b50
 const MiB = 1024 * 1024
 const MAX_TOTAL = 2048 * MiB, MAX_INDEX = 32 * MiB
 const maxSize = name => name === 'manifest.json' ? 65536 : 512 * MiB
+const rawEntries = new WeakMap()
+
+// ZIP's CRC covers the uncompressed data. An optional, private central-directory
+// extra field lets us also detect damaged DEFLATE bytes during a raw copy.
+// Archives written by other tools remain readable without the field.
+const PACKED_CRC = 0x4c44
+function packedChecksum(index, start, size) {
+  const end = start + size
+  check(end <= index.length, 'truncated central directory extra fields')
+  for (let pos = start; pos + 4 <= end;) {
+    const type = index.readUInt16LE(pos), length = index.readUInt16LE(pos + 2)
+    pos += 4
+    check(pos + length <= end, 'invalid central directory extra field')
+    if (type === PACKED_CRC && length === 8 && index.toString('latin1',pos,pos+4) === 'LDZ1')
+      return index.readUInt32LE(pos + 4)
+    pos += length
+  }
+}
 
 // Electron 24's Node predates zlib.crc32.
 const crcTable = Uint32Array.from({length:256}, (_, value) => {
   for (let i = 0; i < 8; i++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0)
   return value
 })
-const crc32 = zlib.crc32 || (data => {
-  let crc = -1
+const crc32 = zlib.crc32 || ((data, previous = 0) => {
+  let crc = ~previous
   for (let i = 0; i < data.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ data[i]) & 255]
   return ~crc >>> 0
 })
@@ -74,8 +92,7 @@ function isZip(file) {
   }
 }
 
-function readAt(fd, position, length) {
-  const buf = Buffer.allocUnsafe(length)
+function readAt(fd, position, length, buf = Buffer.allocUnsafe(length)) {
   for (let pos = 0; pos < length;) {
     const n = fs.readSync(fd, buf, pos, length - pos, position + pos)
     check(n > 0, 'unexpected end of file')
@@ -121,24 +138,54 @@ function readDirectory(fd) {
     const directory = name.endsWith('/')
     validate(directory ? name.slice(0, -1) : name, length, directory)
     check(packed <= maxSize(name) && offset + 30 + nameSize + packed <= start, 'invalid size ' + name)
-    if (!directory) entries.set(name, {flags, method, crc, packed, length, offset, nameSize})
-    pos += 46 + nameSize + index.readUInt16LE(pos + 30) + index.readUInt16LE(pos + 32)
+    const extra = index.readUInt16LE(pos + 30)
+    const compressedCrc = packedChecksum(index, pos + 46 + nameSize, extra)
+    if (!directory) entries.set(name, {flags, method, crc, packed, length, offset, nameSize, compressedCrc})
+    pos += 46 + nameSize + extra + index.readUInt16LE(pos + 32)
   }
   check(pos === bytes, 'invalid central directory length')
   return {entries, start}
 }
 
 function open(file) {
-  let fd = fs.openSync(file, 'r')
-  function close() {
-    if (fd !== undefined) fs.closeSync(fd)
-    fd = undefined
+  return openSnapshot({file:path.resolve(file)})
+}
+
+function openSnapshot(location) {
+  // A persistent read handle blocks atomic replacement on Windows. Pin the
+  // directory to one file revision and only hold an fd during synchronous I/O.
+  let closed = false, revision
+  function openSource() {
+    check(!closed, 'archive closed')
+    const fd = fs.openSync(location.file, 'r')
+    try {
+      const s = fs.fstatSync(fd, {bigint:true})
+      const key = [s.dev,s.ino,s.size,s.mtimeNs].join('-')
+      revision ??= key
+      check(revision === key, 'archive changed, reopen the project')
+      return fd
+    } catch (error) {
+      fs.closeSync(fd)
+      throw error
+    }
   }
-  try {
+  function withFile(fn) {
+    const fd = openSource()
+    try { return fn(fd) }
+    finally { fs.closeSync(fd) }
+  }
+  return withFile(fd => {
     const {entries, start} = readDirectory(fd)
-    function read(name) {
-      check(fd !== undefined && entries.has(name), 'entry unavailable ' + name)
-      const {offset, flags, method, crc, packed, length, nameSize} = entries.get(name)
+    function lookup(name) {
+      check(!closed && entries.has(name), 'entry unavailable ' + name)
+      return entries.get(name)
+    }
+    function info(name) {
+      const {length, crc, method, packed} = lookup(name)
+      return {length, crc, method, packed}
+    }
+    function payload(fd, name) {
+      const {offset, flags, method, crc, packed, length, nameSize} = lookup(name)
       const header = readAt(fd, offset, 30 + nameSize)
       const dataStart = offset + header.length + header.readUInt16LE(28)
       check(header.readUInt32LE() === LOCAL && header.readUInt16LE(6) === flags &&
@@ -148,54 +195,108 @@ function open(file) {
       if (!(flags & 8)) // Sizes and CRC can follow the data if the writer streamed it.
         check(header.readUInt32LE(14) === crc && header.readUInt32LE(18) === packed &&
           header.readUInt32LE(22) === length, 'inconsistent size or CRC ' + name)
-      const raw = readAt(fd, dataStart, packed)
-      const data = method === 0 ? raw : zlib.inflateRawSync(raw, {maxOutputLength:Math.max(1, length)})
+      return dataStart
+    }
+    function readAtEntry(fd, name) {
+      const {method, crc, packed, length, compressedCrc} = lookup(name)
+      const bytes = readAt(fd, payload(fd, name), packed)
+      if (compressedCrc != null) check(crc32(bytes) === compressedCrc, 'compressed CRC mismatch ' + name)
+      const data = method === 0 ? bytes : zlib.inflateRawSync(bytes, {maxOutputLength:Math.max(1, length)})
       check(data.length === length && crc32(data) === crc, 'size or CRC mismatch ' + name)
       return data
     }
-    const manifest = JSON.parse(read('manifest.json').toString('utf8'))
+    function read(name) {
+      lookup(name)
+      return withFile(fd => readAtEntry(fd, name))
+    }
+    // Opaque references cannot supply arbitrary file offsets or ZIP metadata.
+    function raw(name) {
+      const entry = lookup(name)
+      const ref = Object.freeze({})
+      rawEntries.set(ref, {...entry, openSource, copy(fd,output,scratch) {
+        const start = payload(fd,name)
+        let checksum = 0
+        for (let i = 0; i < entry.packed; i += scratch.length) {
+          const chunk = scratch.subarray(0, Math.min(scratch.length,entry.packed-i))
+          readAt(fd, start+i, chunk.length, chunk)
+          checksum = crc32(chunk,checksum)
+          fs.writeFileSync(output,chunk)
+        }
+        const expected = entry.method === 0 ? entry.crc : entry.compressedCrc
+        check(expected == null || expected === checksum, 'raw copy CRC mismatch ' + name)
+        return checksum
+      }})
+      return ref
+    }
+    function reuse(name, value) {
+      if (!entries.has(name)) return value
+      const {length, crc} = lookup(name)
+      const bytes = typeof value === 'string' ? Buffer.from(value) : value
+      check(Buffer.isBuffer(bytes), 'invalid file data ' + name)
+      return length === bytes.length && crc === crc32(bytes) ? raw(name) : value
+    }
+    const manifest = JSON.parse(readAtEntry(fd,'manifest.json').toString('utf8'))
     validateManifest(manifest, entries)
-    return {project:manifest.project, manifest, names:() => Array.from(entries.keys()), read, close}
-  } catch (error) {
-    close()
-    throw error
-  }
+    return {project:manifest.project, manifest, revision, names:() => Array.from(entries.keys()),
+      info, read, raw, reuse, close:()=>{ closed = true }}
+  })
 }
 
-function writeArchive(fd, entries, manifest) {
+function writeArchive(fd, entries, manifest, inputs) {
   const validate = validateTree(), index = []
-  let offset = 0, bytes = 0
+  let offset = 0, bytes = 0, scratch
   function add(name, value) {
     check(typeof name === 'string', 'invalid entry name')
     const filename = Buffer.from(name)
     check(filename.toString('utf8') === name, 'invalid UTF-8 path')
+    const source = rawEntries.get(value)
     const raw = typeof value === 'string' ? Buffer.from(value) : value
-    check(Buffer.isBuffer(raw), 'invalid file data ' + name)
-    validate(name, raw.length)
-    const compressed = /\.(png|jpe?g|gif|webp|ogg|mp3|zip)$/i.test(name)
-      ? raw : zlib.deflateRawSync(raw, {level:6})
-    const data = compressed.length < raw.length ? compressed : raw
+    check(source || Buffer.isBuffer(raw), 'invalid file data ' + name)
+    const length = source ? source.length : raw.length
+    validate(name, length)
+    let data
+    if (!source) {
+      const compressed = /\.(png|jpe?g|gif|webp|ogg|mp3|zip)$/i.test(name)
+        ? raw : zlib.deflateRawSync(raw, {level:6})
+      data = compressed.length < raw.length ? compressed : raw
+    }
+    const method = source ? source.method : data === raw ? 0 : 8
+    const packed = source ? source.packed : data.length
     const header = Buffer.alloc(30)
     header.writeUInt32LE(LOCAL)
     header.writeUInt16LE(20, 4)
     header.writeUInt16LE(0x0800, 6) // UTF-8
-    header.writeUInt16LE(data === raw ? 0 : 8, 8)
+    header.writeUInt16LE(method, 8)
     header.writeUInt16LE(33, 12) // fixed DOS date (1980-01-01) for reproducible output
-    header.writeUInt32LE(crc32(raw), 14)
-    header.writeUInt32LE(data.length, 18)
-    header.writeUInt32LE(raw.length, 22)
+    header.writeUInt32LE(source ? source.crc : crc32(raw), 14)
+    header.writeUInt32LE(packed, 18)
+    header.writeUInt32LE(length, 22)
     header.writeUInt16LE(filename.length, 26)
     const record = Buffer.alloc(46)
     record.writeUInt32LE(CENTRAL)
     record.writeUInt16LE(20, 4)
     header.copy(record, 6, 4)
     record.writeUInt32LE(offset, 42)
+    offset += header.length + filename.length + packed
+    bytes += record.length + filename.length + (method === 8 ? 12 : 0)
+    check(bytes <= MAX_INDEX && offset + bytes + 22 < 0xffffffff, 'directory or archive size limit exceeded')
+    fs.writeFileSync(fd, header)
+    fs.writeFileSync(fd, filename)
+    let checksum
+    if (source) {
+      if (!inputs.has(source.openSource)) inputs.set(source.openSource,source.openSource())
+      scratch ??= Buffer.allocUnsafe(64 * 1024)
+      checksum = source.copy(inputs.get(source.openSource),fd,scratch)
+    } else fs.writeFileSync(fd, data)
     index.push(record, filename)
-    bytes += record.length + filename.length
-    check(bytes <= MAX_INDEX, 'directory size limit exceeded')
-    for (const buf of [header, filename, data]) {
-      fs.writeFileSync(fd, buf)
-      offset += buf.length
+    if (method === 8) {
+      const extra = Buffer.alloc(12)
+      extra.writeUInt16LE(PACKED_CRC)
+      extra.writeUInt16LE(8,2)
+      extra.write('LDZ1',4)
+      extra.writeUInt32LE(checksum ?? crc32(data),8)
+      record.writeUInt16LE(extra.length,30)
+      index.push(extra)
     }
   }
   add('manifest.json', JSON.stringify(manifest))
@@ -210,20 +311,31 @@ function writeArchive(fd, entries, manifest) {
   fs.writeFileSync(fd, end)
 }
 
-function pack(file, entries, manifest) {
+function pack(file, entries, manifest, prepare) {
   validateManifest(manifest, entries)
   check(entries.size + 1 < 0xffff, 'too many entries for ZIP32')
   const tmp = path.join(path.dirname(file), '.ldtk-' + randomUUID() + '.tmp')
   const fd = fs.openSync(tmp, 'wx')
+  const location = {file:tmp}
+  let reader
   try {
     try {
-      writeArchive(fd, entries, manifest)
+      const inputs = new Map()
+      try { writeArchive(fd, entries, manifest, inputs) }
+      finally { for (const input of inputs.values()) fs.closeSync(input) }
       fs.fsyncSync(fd)
     } finally {
       fs.closeSync(fd)
     }
+    // The editor can prepare its next directory snapshot before publishing the
+    // file. If that fails, both the previous ZIP and its reader remain valid.
+    if (prepare) reader = openSnapshot(location)
+    const result = prepare?.(reader)
     fs.renameSync(tmp, file)
+    location.file = path.resolve(file)
+    return result
   } catch (error) {
+    reader?.close()
     fs.unlinkSync(tmp)
     throw error
   }

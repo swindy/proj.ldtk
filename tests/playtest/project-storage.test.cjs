@@ -95,3 +95,150 @@ test('concurrent editor and failed sidecar saves preserve the latest archive',t=
   assert.throws(()=>session.save(file,JSON.stringify(project)),/missing.png/)
   assert.deepEqual(fs.readFileSync(file),latest)
 })
+
+function mounted(t,file) {
+  const session = storage.create(file)
+  t.after(()=>session.close())
+  return session
+}
+
+test('only a requested body and its file fields are read, edits copy other levels and preserve unopened assets',t=>{
+  const {dir,file,session,project} = fixture(t)
+  session.close()
+  const source = path.join(dir,'source.ldtk')
+  fs.writeFileSync(path.join(dir,'atlas.png'),'tiles')
+  fs.writeFileSync(path.join(dir,'portrait.bin'),'portrait')
+  const field = {__type:'FilePath',__value:'portrait.bin'}
+  const entity = {iid:'npc',__identifier:'NPC',fieldInstances:[field]}
+  project.defs.tilesets.push({relPath:'atlas.png'})
+  project.levels.push({identifier:'Village',iid:'v',worldX:501,custom:{n:42},layerInstances:[{entityInstances:[entity]}]})
+  project.levels[0].worldX = 32
+  storage.convert(source,file,JSON.stringify(project))
+  const active = mounted(t,file)
+  const work = path.dirname(active.workPath)
+  assert.deepEqual(fs.readdirSync(work).sort(),['atlas.png','project.ldtk'])
+  assert.equal(active.levelPath('v'),'levels/v.ldtkl')
+  assert.equal(active.levelPath('absent'),null)
+  assert.deepEqual(active.entityRows('town'),[])
+  assert.equal(storage.entityRows(active.workPath,'v')[0].iid,'npc')
+  assert.deepEqual(active.stats(),{reads:0,copied:0,written:0})
+  const town = active.readLevel('town')
+  town.worldX = 512
+  const snapshot = {...project,levels:[town,{iid:'v',externalRelPath:'stale.ldtkl'}]}
+  active.save(file,JSON.stringify(snapshot))
+  assert.deepEqual(active.stats(),{reads:1,copied:1,written:1})
+  assert.ok(!fs.existsSync(path.join(work,'portrait.bin')))
+  const index = JSON.parse(fs.readFileSync(active.workPath))
+  assert.deepEqual(index,JSON.parse(storage.readMain(file)))
+  assert.equal(index.levels[1].custom.n,42)
+  assert.equal(index.levels[1].externalRelPath,'levels/v.ldtkl')
+  assert.equal(index.levels[0].worldX,512)
+  assert.ok(index.levels.every(level=>level.layerInstances===null))
+  active.save(file)
+  assert.deepEqual(active.stats(),{reads:1,copied:2,written:0})
+  assert.equal(active.readLevel('town').worldX,512)
+  assert.equal(storage.readLevel(active.workPath,index.levels[1]).identifier,'Village')
+  assert.equal(fs.readFileSync(path.join(work,'portrait.bin'),'utf8'),'portrait')
+  assert.ok(!fs.existsSync(path.join(work,'levels')))
+  const exported = storage.exportJson(file,dir)
+  assert.ok(!fs.existsSync(path.join(path.dirname(exported),'editor/entities.json')))
+  assert.equal(storage.readLevel(exported,JSON.parse(fs.readFileSync(exported)).levels[1]).worldX,501)
+})
+
+test('multi-world deletes and additions update both the ZIP directory and entity summaries',t=>{
+  const {file,session,project} = fixture(t)
+  const changed = {...project,levels:[],worlds:[
+    {levels:[{iid:'town'}]},
+    {levels:[{identifier:'Tower',iid:'tower',layerInstances:[]}]}
+  ]}
+  session.save(file,JSON.stringify(changed))
+  assert.deepEqual(session.stats(),{reads:0,copied:1,written:1})
+  changed.worlds = [{levels:[{iid:'tower'}]}]
+  session.save(file,JSON.stringify(changed))
+  assert.deepEqual(session.stats(),{reads:0,copied:1,written:0})
+  assert.equal(session.entityRows('town'),null)
+  assert.deepEqual(session.entityRows('tower'),[])
+  assert.throws(()=>session.readLevel('town'),/不存在/)
+  const reader = zip.open(file)
+  try {
+    assert.ok(!reader.names().includes('levels/town.ldtkl'))
+    assert.deepEqual(JSON.parse(reader.read('editor/entities.json')).levels,{tower:[]})
+    assert.equal(JSON.parse(reader.read(reader.project)).worlds[0].levels[0].identifier,'Tower')
+  } finally {reader.close()}
+})
+
+test('imported files cannot overwrite same-named assets reserved by unopened levels',t=>{
+  const {dir,file,session,project} = fixture(t)
+  const image = path.join(dir,'actor.png')
+  fs.writeFileSync(image,'original')
+  const name = session.importFile(image)
+  project.levels[0].layerInstances[0].entityInstances.push({
+    iid:'npc',__identifier:'NPC',fieldInstances:[{__type:'FilePath',__value:name}]
+  })
+  session.save(file,JSON.stringify(project))
+  session.close()
+  const reopened = mounted(t,file)
+  const original = path.resolve(path.dirname(reopened.workPath),name)
+  assert.equal(fs.existsSync(original),false)
+  fs.writeFileSync(image,'replacement')
+  const imported = reopened.importFile(image)
+  assert.notEqual(imported,name)
+  reopened.save(file,JSON.stringify({levels:[{iid:'town'}],defs:{tilesets:[{relPath:imported}]}}))
+  assert.equal(reopened.stats().reads,0)
+  reopened.readLevel('town')
+  assert.equal(fs.readFileSync(original,'utf8'),'original')
+  assert.equal(fs.readFileSync(path.resolve(path.dirname(reopened.workPath),imported),'utf8'),'replacement')
+})
+
+test('old archives need no entity index and a malformed unused body does not block opening or partial saves',t=>{
+  const {file,session,project,dir} = fixture(t)
+  session.close()
+  const manifest = {format:'ldtk-zip-prototype',version:1,project:'sample.ldtk'}
+  const levels = [project.levels[0],{identifier:'Bad',iid:'bad'}]
+  const main = {...project,externalLevels:true,levels:levels.map(l=>({...l,layerInstances:null,externalRelPath:l.iid+'.ldtkl'}))}
+  zip.pack(file,new Map([
+    ['sample.ldtk',JSON.stringify(main)],
+    ['town.ldtkl',JSON.stringify(levels[0])],
+    ['bad.ldtkl','not valid JSON']
+  ]),manifest)
+  const active = mounted(t,file)
+  assert.equal(active.entityRows('town'),null)
+  assert.deepEqual(active.stats(),{reads:0,copied:0,written:0})
+  assert.equal(active.readLevel('town').iid,'town')
+  assert.deepEqual(active.entityRows('town'),[])
+  active.save(file)
+  assert.deepEqual(active.stats(),{reads:1,copied:2,written:0})
+  assert.deepEqual(active.entityRows('town'),[])
+  assert.equal(active.entityRows('bad'),null)
+  assert.throws(()=>active.readLevel('bad'),/bad.ldtkl/)
+  assert.throws(()=>storage.exportJson(file,dir),/bad.ldtkl/)
+  assert.equal(active.readLevel('town').iid,'town')
+})
+
+test('crash copies and failed saves do not replace the current reader, headers or index',t=>{
+  const {dir,file,session,project} = fixture(t)
+  const before = fs.readFileSync(file)
+  const workBefore = fs.readFileSync(session.workPath)
+  const stats = session.stats()
+  project.levels[0].identifier='Backup'
+  project.levels[0].layerInstances[0].entityInstances.push({iid:'new',__identifier:'NPC'})
+  const backup = path.join(dir,'backup.ldtk')
+  assert.throws(()=>session.save(file,JSON.stringify(project),true),/副本/)
+  session.save(backup,JSON.stringify(project),true)
+  assert.equal(mounted(t,backup).entityRows('town')[0].iid,'new')
+  const rename = fs.renameSync
+  try {
+    fs.renameSync = (src,dest) => {
+      if (dest === file) throw Error('simulated rename failure')
+      rename(src,dest)
+    }
+    assert.throws(()=>session.save(file,JSON.stringify(project)),/simulated/)
+  } finally {fs.renameSync=rename}
+  assert.deepEqual(session.stats(),stats)
+  assert.deepEqual(fs.readFileSync(file),before)
+  assert.deepEqual(fs.readFileSync(session.workPath),workBefore)
+  assert.deepEqual(session.entityRows('town'),[])
+  assert.equal(session.readLevel('town').identifier,'Town')
+  session.save(file,JSON.stringify(project))
+  assert.equal(session.readLevel('town').identifier,'Backup')
+})

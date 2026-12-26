@@ -41,6 +41,35 @@ class MapEvents {
 	static inline function gridX(e:EntityInstance) return e.getCx(e._li.def)+Std.int(e._li.pxTotalOffsetX/SIZE);
 	static inline function gridY(e:EntityInstance) return e.getCy(e._li.def)+Std.int(e._li.pxTotalOffsetY/SIZE);
 
+	/** The event library and map picker both need unsaved edits and cross-level targets. */
+	public static function entities(project:data.Project):Array<Dynamic> {
+		var rows:Array<Dynamic> = [];
+		var indexed = false;
+		for(w in project.worlds) for(l in w.levels) {
+			if( !l.isLoaded() ) {
+				var cached = project.archive.entityRows(l.iid);
+				if( cached==null ) {
+					// Old archives acquire a summary on read without creating editor layers.
+					project.archive.readLevel(l.iid);
+					cached = project.archive.entityRows(l.iid);
+					indexed = true;
+				}
+				rpg.Events.appendEntities(rows,l.identifier,l.iid,cached);
+				continue;
+			}
+			for(li in l.layerInstances) for(e in li.entityInstances)
+				rows.push({
+					level:l.identifier, levelIid:l.iid, iid:e.iid, __identifier:e.def.identifier,
+					__grid:[gridX(e),gridY(e)],
+					fieldInstances:[for(f in e.fieldInstances)
+						if( f.def!=null && ["eventId","characterId","direction"].contains(f.def.identifier) )
+							{ __identifier:f.def.identifier, __type:f.def.getJsonTypeString(), __value:f.getFullJsonValue() }]
+				});
+		}
+		if( indexed ) project.initEntityIidsCache();
+		return rows;
+	}
+
 	public function update(active:Bool) {
 		active = active && editor.curLevel!=null;
 		if( !active ) dirty = true;
@@ -103,16 +132,11 @@ class MapEvents {
 		}
 		var cx = Std.int(m.levelX/SIZE), cy = Std.int(m.levelY/SIZE);
 		try {
-			var rows:Array<Dynamic> = [];
 			var target:EntityInstance = null;
-			for(w in project.worlds) for(l in w.levels) for(li in l.layerInstances) for(e in li.entityInstances) {
-				rows.push({
-					level:l.identifier, levelIid:l.iid, iid:e.iid, __identifier:e.def.identifier,
-					__grid:[gridX(e),gridY(e)], fieldInstances:[for(f in e.fieldInstances) f.toJson()]
-				});
-				if( level==l && editable(e) && gridX(e)==cx && gridY(e)==cy && (target==null || e.def.identifier=="MapEvent") )
+			for(li in level.layerInstances) for(e in li.entityInstances)
+				if( editable(e) && gridX(e)==cx && gridY(e)==cy && (target==null || e.def.identifier=="MapEvent") )
 					target = e;
-			}
+			var rows = entities(project);
 			var atlas = project.defs.getTilesetDef(null,"Actors");
 			opened = true;
 			rpg.MapEvents.open(js.Browser.document,{
