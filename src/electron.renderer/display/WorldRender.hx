@@ -1054,7 +1054,7 @@ class WorldRender extends dn.Process {
 				}
 
 				var td = li.getTilesetDef();
-				if( td==null || !td.isAtlasLoaded() )
+				if( td==null || !li.hasRenderableTiles() || !td.ensureAtlasLoaded() )
 					return;
 
 				var edgeTg = new h2d.TileGroup(td.getAtlasTile(), wl.render);
@@ -1123,7 +1123,8 @@ class WorldRender extends dn.Process {
 			else {
 				// Tiles base layer (autolayer or tiles)
 				var td = li.getTilesetDef();
-				if( td==null || !td.isAtlasLoaded() )
+				// World previews only need average colors, usually already in the JSON.
+				if( td==null || !li.hasRenderableTiles() || !td.hasValidPixelData() && !td.ensureAtlasLoaded() )
 					return;
 
 				if( li.def.isAutoLayer() ) {
@@ -1323,19 +1324,11 @@ class WorldRender extends dn.Process {
 
 		// Level invalidations
 		if( !cd.hasSetS("levelRendersLock", 0.08) ) {
-			// Check if a tileset is being loaded
-			var waitingTileset = false;
-			for(td in project.defs.tilesets)
-				if( td.hasAtlasPointer() && !td.hasValidPixelData() && NT.fileExists(project.makeAbsoluteFilePath(td.relPath)) ) {
-					waitingTileset = true;
-					break;
-				}
-
 			// Check various level invalidations
 			var limitRenders = 1;
 			var limitOthers = 5;
 			var limitBounds = 150;
-			if( !waitingTileset ) {
+			if( !ui.modal.Progress.hasAny() ) {
 				if( editor.worldLayoutMode ) {
 					for( wl in worldLevels ) {
 						if( wl.worldIid!=editor.curWorldIid )

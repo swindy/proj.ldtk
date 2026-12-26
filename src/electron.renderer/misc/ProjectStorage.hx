@@ -7,6 +7,10 @@ typedef EditorArchive = {
 	function levelPath(iid:String):Null<String>;
 	function levelHeader(iid:String):ldtk.Json.LevelJson;
 	function entityRows(iid:String):Null<Array<Dynamic>>;
+	function hasAtlas(path:String):Bool;
+	function materializeAtlas(path:String):Bool;
+	function releaseAtlas(path:String):Bool;
+	function atlasStats():Dynamic;
 	function stats():Dynamic;
 	function importFile(file:String):String;
 	function save(file:String, projectJson:String, ?copyOnly:Bool):Void;

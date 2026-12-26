@@ -331,6 +331,17 @@ class LayerInstance {
 	}
 
 
+	/** Empty layers carry an atlas pointer too. Do not turn one into a texture request. */
+	public function hasRenderableTiles() {
+		if( def.type==Tiles ) {
+			for(stack in gridTiles) if( stack.length>0 ) return true;
+		}
+		else if( autoTilesCache!=null )
+			for(cells in autoTilesCache)
+			for(stack in cells) if( stack.length>0 ) return true;
+		return false;
+	}
+
 	public function isEmpty() {
 		switch def.type {
 			case IntGrid:

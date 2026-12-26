@@ -1,5 +1,5 @@
 // The editor's image loaders, watchers and RPG tools require real paths.
-// Only referenced assets get real paths. Level bodies always stay in the ZIP.
+// Atlas files get real paths on demand. Level bodies always stay in the ZIP.
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -67,19 +67,24 @@ function stamp(file) {
   return [s.dev,s.ino,s.size,s.mtimeNs].join('-')
 }
 
-function mount(reader, root, created) {
-  const seen = new Set()
+function mount(reader, root, created, previous) {
+  // A tileset can also be a background, a custom file field or an animation.
+  // Keep files needed by those consumers even across incremental saves, which
+  // don't revisit all of the levels that were already read.
+  const required = new Set(previous?.required)
   try {
-    return resources.openArchive(reader,name => {
-      if (seen.has(name)) return
+    const snapshot = resources.openArchive(reader,name => {
+      if (required.has(name)) return
       const target = path.join(root,name)
       if (!fs.existsSync(target)) {
         fs.mkdirSync(path.dirname(target),{recursive:true})
         fs.writeFileSync(target,reader.read(name),{flag:'wx'})
         created?.push(target)
       }
-      seen.add(name)
+      required.add(name)
     })
+    snapshot.required = required
+    return snapshot
   } catch (error) {
     reader.close()
     throw error
@@ -93,6 +98,8 @@ function create(file) {
   let project = 'project.ldtk'
   let current = null, archive = null
   const counts = {reads:0, copied:0, written:0}
+  const atlasCounts = {reads:0,hits:0,released:0}
+  const atlasFiles = new Map()
   if (file) {
     try {
       current = path.resolve(file)
@@ -111,6 +118,7 @@ function create(file) {
     if (!sessions.delete(workPath)) return
     archive?.zip.close()
     archive = null
+    atlasFiles.clear()
     try { fs.rmSync(root, {recursive:true,force:true,maxRetries:2}) }
     catch (error) { console.warn('LDtk editor cache:', error.message) }
   }
@@ -133,6 +141,66 @@ function create(file) {
 
   function entityRows(iid) {
     return archive?.index.rows(iid) ?? null
+  }
+
+  function hasAtlas(name) {
+    return archive?.atlasNames.has(name) ?? false
+  }
+
+  function materializeAtlas(name) {
+    if (!sessions.has(workPath)) throw Error('工程已关闭')
+    if (!hasAtlas(name)) {
+      // New imports live in the workspace before the first save. They are
+      // never candidates for release while they have no backing entry.
+      return typeof name === 'string' && !/[\\:\0]/.test(name) &&
+        !name.split('/').some(part => !part || part === '..' || part === '.') &&
+        fs.statSync(path.join(root,name),{throwIfNoEntry:false})?.isFile() === true
+    }
+    const target = path.join(root,name)
+    if (fs.existsSync(target)) {
+      atlasCounts.hits++
+      if (!atlasFiles.has(name)) atlasFiles.set(name,null)
+      return true
+    }
+    // Validate and decode first so a failed read can never leave a cache hit.
+    const data = archive.zip.read(name)
+    fs.mkdirSync(path.dirname(target),{recursive:true})
+    const fd = fs.openSync(target,'wx')
+    try {
+      try { fs.writeFileSync(fd,data) } finally { fs.closeSync(fd) }
+      atlasFiles.set(name,stamp(target))
+    } catch (error) {
+      fs.unlinkSync(target)
+      throw error
+    }
+    atlasCounts.reads++
+    return true
+  }
+
+  function releaseAtlas(name) {
+    if (!hasAtlas(name) || !atlasFiles.has(name) || archive.required.has(name)) return false
+    const target = path.join(root,name)
+    try {
+      if (!fs.lstatSync(target,{throwIfNoEntry:false})?.isFile()) {
+        atlasFiles.delete(name)
+        return false
+      }
+      if (stamp(current) !== archive.zip.revision) return false
+      if (atlasFiles.get(name) !== stamp(target)) {
+        // A reimport, hot reload or edit may have replaced our file. Only
+        // remove it if the latest successful save already includes the bytes.
+        const bytes = fs.readFileSync(target)
+        if (archive.zip.reuse(name,bytes) === bytes) return false
+      }
+      fs.unlinkSync(target)
+    } catch (error) {
+      // A viewer may still have the file open on Windows. Keep the copy.
+      if (['EPERM','EBUSY','EACCES','ENOENT'].includes(error.code)) return false
+      throw error
+    }
+    atlasFiles.delete(name)
+    atlasCounts.released++
+    return true
   }
 
   function importFile(file) {
@@ -181,7 +249,7 @@ function create(file) {
     try {
       fs.writeFileSync(temp,main,{flag:'wx'})
       const next = zip.pack(dest,entries,manifest,reader => {
-        const snapshot = mount(reader,root,created)
+        const snapshot = mount(reader,root,created,archive)
         checkRevision()
         fs.renameSync(temp,workPath)
         staged = true
@@ -221,6 +289,7 @@ function create(file) {
     }
   }
   const session = {workPath, close, importFile, save, publish, pending,
+    hasAtlas,materializeAtlas,releaseAtlas,atlasStats:()=>({...atlasCounts,resident:atlasFiles.size}),
     readLevel,levelPath,levelHeader,entityRows,stats:()=>({...counts})}
   sessions.set(workPath,session)
   return session
@@ -237,6 +306,10 @@ function entityRows(workPath,iid) {
   return sessions.get(path.resolve(workPath))?.entityRows(iid) ?? null
 }
 
+function materializeAtlas(workPath,name) {
+  return sessions.get(path.resolve(workPath))?.materializeAtlas(name) ?? false
+}
+
 function stageEvents(workPath,tmp) {
   sessions.get(path.resolve(workPath))?.pending.set(tmp,{name:'game/events.json',packed:false})
 }
@@ -249,4 +322,4 @@ function publish(workPath,tmp,target) {
   else fs.renameSync(tmp,target)
 }
 
-module.exports = {isZip:zip.isZip, readMain, readLevel, entityRows, create, convert, exportJson, stageEvents, cancelEvents, publish}
+module.exports = {isZip:zip.isZip, readMain, readLevel, entityRows, materializeAtlas, create, convert, exportJson, stageEvents, cancelEvents, publish}

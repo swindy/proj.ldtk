@@ -99,8 +99,10 @@ class FileWatcher extends dn.Process {
 	public function clearAllWatches() {
 		App.LOG.fileOp("Cleared all file watches");
 		queuedChanges = new Map();
-		for( w in all )
+		for( w in all ) {
+			delayer.cancelById(w.path);
 			w.watcher.close();
+		}
 		all = [];
 	}
 
@@ -111,6 +113,8 @@ class FileWatcher extends dn.Process {
 	public function stopWatchingAbs(absFilePath:String) {
 		if( absFilePath==null )
 			return;
+		delayer.cancelById(absFilePath);
+		queuedChanges.remove(absFilePath);
 
 		var i = 0;
 		while( i<all.length )

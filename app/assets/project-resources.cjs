@@ -5,7 +5,8 @@ const path = require('node:path')
 const {createHash} = require('node:crypto')
 const entities = require('./project-entities.cjs')
 
-const sidecars = ['game/events.json','game/database.json','atlas/actors.png','atlas/portraits.png']
+const sidecars = ['game/events.json','game/database.json']
+const rpgAtlases = ['atlas/actors.png','atlas/portraits.png']
 
 function json(bytes, name) {
   try {
@@ -28,7 +29,7 @@ function checkLevel(header, level) {
 
 // Use the same traversal on import and on open. The editor reads internal
 // ValueWrappers, while the game reads __value and the exported table of contents.
-function projectPaths(project, resource) {
+function projectPaths(project, resource, atlas = resource) {
   const defs = project.defs || {}
   const fileIds = new Set()
   const isFile = f => ['FilePath', 'Array<FilePath>'].includes(f.__type) ||
@@ -50,8 +51,8 @@ function projectPaths(project, resource) {
   }
 
   for (const ts of defs.tilesets || []) {
-    if (ts.relPath) ts.relPath = resource(ts.relPath)
-    if (ts.path) ts.path = resource(ts.path) // legacy equivalent
+    if (ts.relPath) ts.relPath = atlas(ts.relPath)
+    if (ts.path) ts.path = atlas(ts.path) // legacy equivalent
   }
   for (const def of [...(defs.externalEnums || []), ...(defs.enums || [])])
     if (def.externalRelPath) def.externalRelPath = resource(def.externalRelPath)
@@ -71,7 +72,7 @@ function projectPaths(project, resource) {
     if (level.bgRelPath) level.bgRelPath = resource(level.bgRelPath)
     fields(level.fieldInstances)
     for (const layer of level.layerInstances || []) {
-      if (layer.__tilesetRelPath) layer.__tilesetRelPath = resource(layer.__tilesetRelPath)
+      if (layer.__tilesetRelPath) layer.__tilesetRelPath = atlas(layer.__tilesetRelPath)
       for (const entity of layer.entityInstances || []) fields(entity.fieldInstances)
     }
   }
@@ -94,23 +95,33 @@ function animations(data, map) {
 // path from its JSON to read a file outside the extracted project.
 function openArchive(zip, materialize = () => {}) {
   const names = new Set(zip.names())
-  const headers = new Map(), levelNames = new Set()
+  const headers = new Map(), levelNames = new Set(), atlasNames = new Set()
   function requireEntry(name) {
     if (typeof name !== 'string' || /[\\:\0]/.test(name) ||
         name.split('/').some(part => !part || part === '..' || part === '.') || !names.has(name))
       throw Error('工程包中的资源路径无效或文件缺失 · ' + name)
     return name
   }
-  function resource(name) {
+  function checkResource(name) {
     requireEntry(name)
     if (/\.ldtkl$/i.test(name) || name === entities.ENTRY || name === 'manifest.json' || name === zip.project)
       throw Error('工程包中的资源路径无效 · ' + name)
+  }
+  function resource(name) {
+    checkResource(name)
     materialize(name)
+    return name
+  }
+  function atlas(name) {
+    checkResource(name)
+    atlasNames.add(name)
     return name
   }
   const main = zip.read(requireEntry(zip.project))
   const project = json(main, zip.project)
-  const visit = projectPaths(project, resource)
+  // Atlas paths are validated now, but a layer referencing a tileset doesn't
+  // require image pixels until the renderer or another consumer asks for them.
+  const visit = projectPaths(project, resource, atlas)
   for (const header of levels(project)) {
     const id = header.iid ?? header.identifier
     if (!id || headers.has(id)) throw Error('工程包中关卡标识重复或无效 · ' + id)
@@ -128,6 +139,7 @@ function openArchive(zip, materialize = () => {}) {
     }
   }
   for (const name of sidecars) if (names.has(name)) resource(name)
+  for (const name of rpgAtlases) if (names.has(name)) atlas(name)
   if (names.has('game/database.json')) animations(zip.read('game/database.json'), resource)
   for (const key of ['hd2d', 'tilemap'])
     if (zip.manifest?.[key]) requireEntry(zip.manifest[key])
@@ -143,7 +155,7 @@ function openArchive(zip, materialize = () => {}) {
     index.set(iid,entities.summarize(level))
     return level
   }
-  return {zip,main,headers,levelNames,index,readLevel}
+  return {zip,main,headers,levelNames,atlasNames,index,readLevel}
 }
 
 // Standard export remains a full validation pass. Mounting the same project
@@ -183,6 +195,11 @@ function collect(projectPath, options = {}) {
   }
 
   function resource(name, match = locate(name)) {
+    // A cold or evicted atlas has no working file. Never inflate it to save it.
+    if (!match && previous?.atlasNames.has(name)) {
+      if (!entries.has(name)) add(name,previous.zip.raw(name))
+      return name
+    }
     if (!match) throw Error('缺少工程资源 · ' + name)
     const {file, dir} = match
     const key = process.platform === 'win32' ? file.toLowerCase() : file
@@ -249,7 +266,7 @@ function collect(projectPath, options = {}) {
 
   // Sidecars owned by the RPG editor. Do not archive the whole parent directory
   // (it can contain unrelated projects, machine settings and LDtk backups).
-  for (const name of sidecars) {
+  for (const name of [...sidecars, ...rpgAtlases]) {
     const match = locate(name)
     if (match) resource(name, match)
   }

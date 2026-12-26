@@ -80,7 +80,7 @@ class LayerRender {
 		tg.addTransform(tx, ty, sx, sy, 0, t);
 	}
 
-	public function render(li:data.inst.LayerInstance, renderAutoLayers=true, ?target:h2d.Object) {
+	public function render(li:data.inst.LayerInstance, renderAutoLayers=true, ?target:h2d.Object, visible=true) {
 		// Cleanup
 		if( root!=null )
 			clear();
@@ -91,6 +91,7 @@ class LayerRender {
 			root = new h2d.Object(target);
 		else if( target!=null && root.parent!=target )
 			target.addChild(root);
+		if( !visible ) return;
 
 
 		// Init mask
@@ -116,7 +117,9 @@ class LayerRender {
 		case IntGrid, AutoLayer:
 			var td = li.getTilesetDef();
 
-			if( li.def.isAutoLayer() && renderAutoLayers && td!=null && td.isAtlasLoaded() ) {
+			if( li.def.isAutoLayer() && renderAutoLayers && td!=null && td.hasAtlasPointer() ) {
+				if( li.autoTilesCache==null ) li.applyAllRules();
+				if( !li.hasRenderableTiles() || !td.ensureAtlasLoaded() ) return;
 				var ed = td.getTagsEnumDef();
 
 				// Auto-layer tiles
@@ -130,9 +133,6 @@ class LayerRender {
 				// If we're showing enums, dim the tileset slightly so the overlays stand out.
 				if( App.ME.settings.v.tileEnumOverlays )
 					tg.setDefaultColor(0xcccccc, .5);
-
-				if( li.autoTilesCache==null )
-					li.applyAllRules();
 
 				li.def.iterateActiveRulesInDisplayOrder( li, (r)-> {
 					if( li.autoTilesCache.exists( r.uid ) ) {
@@ -182,10 +182,11 @@ class LayerRender {
 
 		case Tiles:
 			// Classic tiles layer
+			if( !li.hasRenderableTiles() ) return;
 			var offX = 2;
 			var offY = 2;
 			var td = li.getTilesetDef();
-			if( td!=null && td.isAtlasLoaded() ) {
+			if( td!=null && td.ensureAtlasLoaded() ) {
 				var ed = td.getTagsEnumDef();
 				var tg = new h2d.TileGroup( td.getAtlasTile(), renderTarget );
 				var gr = App.ME.settings.v.tileEnumOverlays ? new h2d.Graphics(renderTarget) : null;

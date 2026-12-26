@@ -1376,7 +1376,7 @@ class JsTools {
 		});
 
 		// Existing image assets
-		var allImages = Editor.ME.project.getAllCachedImages();
+		var allImages = Editor.ME.project.getImageChoices();
 		if( allImages.length>0 ) {
 			var jRecall = new J('<button class="recall"> <span class="icon recall"/> </button>');
 			jRecall.appendTo(jWrapper);
@@ -1395,7 +1395,7 @@ class JsTools {
 		if( curRelPath!=null ) {
 			var abs = Editor.ME.project.makeAbsoluteFilePath(curRelPath);
 			ui.Tip.attach(jPick, abs);
-			if( !NT.fileExists(abs) ) {
+			if( Editor.ME.project.checkImageBeforeLoading(curRelPath)==FileNotFound ) {
 				jWrapper.addClass("error");
 				jPick.text(L.t._("File not found!"));
 			}

@@ -16,6 +16,16 @@ class EventUi {
 		return js.Lib.require(Path.join(assetsDir(),name));
 	}
 
+	/** DOM previews read the image via a file: URL, without a Heaps texture. */
+	public static function prepareAtlas(workPath:String, name:String) {
+		if( asset("project-storage.cjs").materializeAtlas(workPath,name) ) {
+			#if editor
+			if( page.Editor.exists() && page.Editor.ME.project?.workPath==workPath )
+				page.Editor.ME.project.atlases.touch(name);
+			#end
+		}
+	}
+
 	public static function styles(doc:Dynamic, name:String) {
 		var id = "ldtk-"+name;
 		if( doc.getElementById(id)!=null ) return;

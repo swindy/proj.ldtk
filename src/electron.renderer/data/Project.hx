@@ -57,7 +57,10 @@ class Project {
 
 	var quickLevelAccessUid : Map<Int, Level> = new Map();
 	var quickLevelAccessIid : Map<String, Level> = new Map();
+	public final atlases:AtlasCache;
+	@:allow(data.AtlasCache)
 	var imageCache : Map<String, data.DataTypes.CachedImage> = new Map();
+	var failedImages : Map<String,Bool> = [];
 	var entityIidsCache : Map<String, data.inst.EntityInstance> = new Map();
 	var reverseIidRefsCache : Map<String, Map<String,Bool>> = new Map(); // In this map, key is "target IID" and value contains a map of "origin IIDs"
 
@@ -67,6 +70,7 @@ class Project {
 	var cachedToc : Array<ldtk.Json.TableOfContentEntry> = [];
 
 	private function new() {
+		atlases = new AtlasCache(this);
 		jsonVersion = Const.getJsonVersion();
 		bgColor = DEFAULT_WORKSPACE_BG;
 		defaultGridSize = Project.DEFAULT_GRID_SIZE;
@@ -990,6 +994,10 @@ class Project {
 		return relPath!=null && imageCache.exists(relPath);
 	}
 
+	public function isImageUnavailable(relPath:String) {
+		return !isImageLoaded(relPath) && (failedImages.exists(relPath) || checkImageBeforeLoading(relPath)!=Ok);
+	}
+
 	public inline function isEmbedImageLoaded(id : Null<ldtk.Json.EmbedAtlas>) {
 		return id!=null && imageCache.exists( EMBED_CACHED_IMAGE_PREFIX + Std.string(id) );
 	}
@@ -1006,15 +1014,30 @@ class Project {
 	}
 
 	public function disposeImage(relPath:String) {
-		if( isImageLoaded(relPath) ) {
-			App.LOG.add("cache", 'Disposing cached image $relPath...');
-			var img = imageCache.get(relPath);
-			img.base64 = null;
-			img.bytes = null;
-			img.pixels.dispose();
-			img.tex.dispose();
-			imageCache.remove(relPath);
-		}
+		atlases.forget(relPath);
+		for(td in defs.tilesets)
+			if( td.relPath==relPath ) td.clearTileCache();
+		// Sub-images have independent pixel buffers and GPU textures.
+		for(key in [for(k=>img in imageCache) if( k==relPath || img.relPath==relPath ) k])
+			disposeImageEntry(key);
+	}
+
+	function disposeImageEntry(key:String) {
+		var img = imageCache.get(key);
+		imageCache.remove(key);
+		img.base64 = null;
+		img.bytes = null;
+		img.pixels.dispose();
+		img.tex.dispose();
+	}
+
+	public function disposeImages() {
+		atlases.clear();
+		failedImages.clear();
+		for(td in defs.tilesets)
+			td.clearTileCache();
+		for(key in [for(k in imageCache.keys()) k])
+			disposeImageEntry(key);
 	}
 
 
@@ -1033,7 +1056,7 @@ class Project {
 		if( dn.FilePath.fromFile(relPath).isWindowsNetworkDrive )
 			return UnsupportedFileOrigin("Windows Network Drive");
 
-		if( !NT.fileExists(makeAbsoluteFilePath(relPath)) )
+		if( (archive==null || !archive.hasAtlas(relPath)) && !NT.fileExists(makeAbsoluteFilePath(relPath)) )
 			return FileNotFound;
 
 		return Ok;
@@ -1116,6 +1139,8 @@ class Project {
 			if( !imageCache.exists(relPath) ) {
 				// Load it from the disk
 				App.LOG.add("cache", 'Caching image $relPath...');
+				if( archive!=null && archive.hasAtlas(relPath) )
+					archive.materializeAtlas(relPath);
 				var absPath = makeAbsoluteFilePath(relPath);
 				var bytes = NT.readFileBytes(absPath);
 				App.LOG.add("cache", " -> identified as "+dn.Identify.getType(bytes));
@@ -1137,11 +1162,21 @@ class Project {
 					pixels: pixels,
 					tex: texture,
 				});
+				failedImages.remove(relPath);
+				if( Editor.exists() && Editor.ME.project==this )
+					Editor.ME.watcher.watchImage(relPath);
+				// A background may be the first consumer of a shared tileset.
+				for(td in defs.tilesets)
+					if( td.relPath==relPath ) {
+						atlases.touch(relPath);
+						break;
+					}
 			}
 
 			return imageCache.get(relPath);
 		}
 		catch( e:Dynamic ) {
+			if( relPath!=null ) failedImages.set(relPath,true);
 			App.LOG.error(e);
 			return null;
 		}
@@ -1170,6 +1205,7 @@ class Project {
 					pixels: subPixels,
 					tex: tex,
 				});
+				atlases.requestTrim();
 			}
 
 			return imageCache.get(thumbnailPath);
@@ -1181,8 +1217,15 @@ class Project {
 	}
 
 
-	public function getAllCachedImages() {
-		var arr = Lambda.array(imageCache);
+	public function getImageChoices() {
+		// Keep unmaterialized tilesets selectable without retaining image bytes in the UI.
+		var paths:Map<String,Bool> = [];
+		for(key=>img in imageCache)
+			if( key==img.relPath )
+				paths.set(img.relPath,true);
+		for(td in defs.tilesets)
+			if( td.relPath!=null ) paths.set(td.relPath,true);
+		var arr = [for(path in paths.keys()) {fileName:dn.FilePath.extractFileWithExt(path),relPath:path}];
 		arr.sort( (a,b)->Reflect.compare( a.fileName.toLowerCase(), b.fileName.toLowerCase() ) );
 		return arr;
 	}
@@ -1201,11 +1244,12 @@ class Project {
 	}
 
 	public function garbageCollectUnusedImages() {
-		for( k in imageCache.keys() )
-			if( k.indexOf(EMBED_CACHED_IMAGE_PREFIX)<0 && !isCachedImageUsed(imageCache.get(k)) ) {
-				App.LOG.add("cache", 'Garbaging unused image $k...');
-				disposeImage(k);
-			}
+		// Disposing a source also removes all its thumbnails from the map.
+		var unused = [for(k=>img in imageCache) if( k==img.relPath && !isCachedImageUsed(img) ) k];
+		for(k in unused) {
+			App.LOG.add("cache", 'Garbaging unused image $k...');
+			disposeImage(k);
+		}
 	}
 
 

@@ -452,7 +452,7 @@ class TileTool extends tool.LayerTool<data.DataTypes.TilesetSelection> {
 		if( editor.selectedTool==ET_Erase )
 			return;
 
-		if( curTilesetDef==null || !curTilesetDef.isAtlasLoaded() ) {
+		if( curTilesetDef==null || !curTilesetDef.ensureAtlasLoaded() ) {
 			editor.cursor.set(Forbidden);
 			ev.cancel = true;
 			return;

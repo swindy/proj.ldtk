@@ -14,23 +14,44 @@ function isolate(json) {
   json.flags=[...new Set([...(json.flags||[]),'IgnoreBackupSuggest'])]
 }
 
+// Exercise the same cache limits even on a sample with a single atlas.
+// These definitions exist only in the test copy. Two UIDs share a path.
+function addAtlasPeers(json,archive,entries) {
+  const source = json.defs.tilesets.find(t => t.relPath && /\.png$/i.test(t.relPath))
+  if (!source) throw Error('Atlas test requires a PNG tileset')
+  const peers = []
+  for (let i=0; i<6; i++) {
+    const relPath = 'cache-test/atlas-' + i + '.png'
+    if (entries.has(relPath)) throw Error('Atlas fixture path in use: ' + relPath)
+    entries.set(relPath,archive.raw(source.relPath))
+    const td = {...source,uid:json.nextUid++,identifier:'CacheAtlas_'+i,relPath}
+    json.defs.tilesets.push(td)
+    peers.push(td.uid)
+  }
+  const alias = {...source,uid:json.nextUid++,identifier:'CacheAtlasAlias',relPath:'cache-test/atlas-0.png'}
+  json.defs.tilesets.push(alias)
+  return {peers,alias:alias.uid}
+}
+
 // Keep the original compressed levels and index so fixture setup cannot warm the cache.
-function cacheFixture(request,dir) {
+function cacheFixture(request,dir,atlas=false) {
   const archive=zip.open(fs.realpathSync.native(request.project))
   try {
     const json=JSON.parse(archive.read(archive.project))
-    if (!json.externalLevels || json.levels.length<8) throw Error('Cache test requires at least 8 packed levels')
+    if (!json.externalLevels || (!atlas && json.levels.length<8)) throw Error('Cache test requires packed levels')
     const target=json.levels.find(l=>l.identifier===request.level)
     if (!target) throw Error('Unknown level: '+request.level)
     isolate(json)
     const project=path.join(dir,'fixture.ldtk')
     const entries=new Map()
     for (const name of archive.names()) {
-      if (name==='manifest.json') continue
-      entries.set(name, name===archive.project ? JSON.stringify(json) : archive.raw(name))
+      if (name==='manifest.json' || name===archive.project) continue
+      entries.set(name,archive.raw(name))
     }
+    const atlases=atlas ? addAtlasPeers(json,archive,entries) : null
+    entries.set(archive.project,JSON.stringify(json))
     zip.pack(project,entries,archive.manifest)
-    return {project,iid:json.iid,level:target.identifier,levelIid:target.iid,verify:request.verify}
+    return {project,iid:json.iid,level:target.identifier,levelIid:target.iid,verify:request.verify,atlases}
   } finally { archive.close() }
 }
 
@@ -108,11 +129,12 @@ function install(app,ipc,argv,timeout=60000) {
   try {
     req=JSON.parse(fs.readFileSync(file))
     const name=argv[index+1]
-    if(req.version!==1 || !req.session || !['validate','playtest','npc-create','village-create','archive-save','archive-new','archive-cache'].includes(name))
+    if(req.version!==1 || !req.session || !['validate','playtest','npc-create','village-create','archive-save','archive-new','archive-cache','archive-atlas'].includes(name))
       return finish(2,'Invalid test request')
     const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ldtk-test-'))
     app.setPath('userData',tmp)
     const test=name==='archive-new' ? {project:path.join(tmp,'新地图.ldtk')}
+      : name==='archive-atlas' ? cacheFixture(req,tmp,true)
       : name==='archive-cache' ? cacheFixture(req,tmp) : fixture(req,tmp)
     const dir=path.join(tmp,'settings')
     if(name==='playtest') settings(dir,test.iid,test.project).set(req.exe,path.dirname(test.project))

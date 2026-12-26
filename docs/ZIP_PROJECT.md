@@ -35,13 +35,27 @@ ZIP32 使用 STORE 或 DEFLATE。编辑器上限为 65,534 个条目、单条目
 
 包内可选的 `editor/entities.json` 保存跨关卡实体引用、连线端点和事件面板需要的字段。旧包缺少索引时，访问关卡后逐步补齐并随下次保存写入。需要全局实体信息的操作可能首次读取多个未索引关卡。导出标准 JSON 时会移除这个编辑器内部文件。
 
+### 图集缓存
+
+编辑器对 ZIP 和原有 JSON 工程都按需解码图集。打开 ZIP 时会检查图集路径，读取关卡 JSON 不会触发图集解压。可见图层、绘制工具、实体、图块集预览和 RPG 面板首次用到图片时才读取。编辑器首次解码为同步操作，大图可能有短暂停顿。世界预览优先使用已保存的图块平均色，缺少颜色数据时再读取图片。
+
+每个工程按资源路径共享缓存，多个图块集可共用同一张纹理。图集缓存与关卡缓存独立，默认最多缓存 4 张图集、64 MiB 解码像素。任一超限时优先释放最久未使用的空闲图集。当前画面、编辑工具或预览仍在使用的图集会保留，可以暂时超限。容量统计包括编辑器缓存的子图像素，不包括 GPU 纹理、压缩文件或浏览器自身的缓存。
+
+在图块集列表中右键选择“卸载图集缓存”可手动释放空闲图集，下次使用时会重新加载。若显示“使用中”，先切换预览和使用该图集的图层。卸载会释放对应的像素、纹理和切片缓存。未修改的 ZIP 图集临时副本也可移除。作为背景、文件字段或动画资源共用的文件可能提前解压并保留。新导入或尚未保存的修改会保留，原有 JSON 工程的源图片始终保留。
+
 ### 增量保存
 
 只序列化有改动的关卡。其余关卡直接复制原压缩数据，未打开关卡引用的资源也会保留。保存仍需在目标文件旁写出完整临时 ZIP，写入并同步成功后整体替换原文件，因此需要容纳新包的磁盘空间。独立保存数据库和事件时也会复用原关卡。若工程被其他进程改写，编辑器会停止保存以防覆盖。
 
 修改全局定义或自动图层规则、升级旧 JSON 版本、全量导出等操作可能处理全部关卡。关卡内容的 CRC 和资源引用随读取校验。新包另存压缩数据校验值，复制时无需解压即可检查传输错误。未打开的旧关卡若缺少该校验值，将在首次读取或标准导出时发现正文错误。
 
-桌面游戏端在一次会话中保留 ZIP 目录及文件句柄，首次只按请求读取主工程、当前关卡及所需资源。换图时使用关卡 IID 查找目录，再读取目标条目。使用 HTTP 的 Web 端在服务器支持 Range 时按区间读取，否则先下载压缩包，再解压请求的条目。单关卡内部仍按完整 JSON 解析。需要校验所有剧情和实体引用的完整战役入口仍会读取全战役数据。
+### 游戏端
+
+当前配套游戏的 LDtk 入口只接受 ZIP 单文件工程。旧 JSON 工程可在编辑器中打开并另存为 ZIP，再用新文件执行 F6 试玩。
+
+桌面游戏端在一次会话中保留 ZIP 目录及文件句柄，首次只按请求读取主工程、当前关卡及所需资源。换图时使用关卡 IID 查找目录，再读取目标条目。使用 HTTP 的 Web 端在服务器支持 Range 时按区间读取，否则先下载压缩包，再解压请求的条目。单关卡内部仍按完整 JSON 解析。
+
+LDtk 地图运行时按可见且有图块的图层读取地形图集，角色绘制使用的 `Actors` 图集单独持有。游戏按工程会话复用异步请求和已解码的像素，也采用 4 张、64 MiB 的默认上限。传送期间保留当前关卡和目标关卡所需的图集。成功切换后释放旧关卡的引用，传送失败时保留原地图。关闭会话会清空缓存。调试时可用 `window.__hd2d.atlasCache.stats()` 查看驻留路径、使用中的路径、字节数、读取、命中和淘汰次数，调用 `window.__hd2d.atlasCache.clearIdle()` 释放全部空闲图集。独立战役入口仍按原流程加载战役数据和 `assets.bin`。
 
 ## 验证
 
@@ -54,7 +68,17 @@ haxe renderer.debug.hxml
 node tests/playtest/archive-cli.cjs
 node tests/playtest/archive-cli.cjs app/extraFiles/samples/WorldMap_Free_layout.ldtk --cache-only
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --cache-only
+node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --atlas-only
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun D:/workspace-unity/proj.tun/Game/src-tauri/target/release/tun-game.exe
 ```
 
-在游戏仓库的 Game 目录执行 `node tools/test-ldtk-package.mjs --desktop` 可验证随机读取和往返切图。测试包中存在一个损坏的未选关卡，选中其他关卡时应能正常运行。
+图集测试在临时工程中检查首次读取、共用纹理、缓存淘汰、释放后重载和保存后图片完整性。
+
+在游戏仓库的 Game 目录依次执行以下命令，构建 Windows 版并生成 ZIP 测试工程。桌面和 Web 端会检查按需读取、往返切图、缓存复用与卸载。测试包中包含损坏的未选关卡或缺失的未用图集，当前关卡应能正常运行。
+
+```powershell
+npm run build:win
+node tools/playtest-fixture.mjs
+node tools/test-ldtk-package.mjs --desktop
+npm run test:ldtk:game
+```

@@ -404,6 +404,7 @@ class Editor extends Page {
 		ui.modal.Dialog.closeAll();
 
 		if( project!=p ) {
+			if( project!=null ) project.disposeImages();
 			selectedTool = ET_Draw;
 			resetTransientToolState();
 		}
@@ -464,36 +465,30 @@ class Editor extends Page {
 		levelTimelines = new Map();
 		levelTimelines.set( curLevelId, new LevelTimeline(curLevelId, curWorldIid, false) ); // save state happens in ProjectSelected event
 
-		// Load tilesets
-		var tilesetChanged = false;
-		for(td in project.defs.tilesets)
-			if( reloadTileset(td, true) )
-				tilesetChanged = true;
-
 		project.tidy(); // Needed to fix enum value colors
 
 		ge.emit(ProjectSelected);
 
-		// Tileset image hot-reloading
+		// Later loads start watching the image on its first cache access.
 		for( td in project.defs.tilesets )
-			watcher.watchImage(td.relPath);
+			if( td.isAtlasLoaded() )
+				watcher.watchImage(td.relPath);
 
 		// Level bg image hot-reloading
 		for( w in project.worlds )
 		for( l in w.levels )
-			if( l.bgRelPath!=null )
+			if( project.isImageLoaded(l.bgRelPath) )
 				watcher.watchImage(l.bgRelPath);
 
 		for( ed in project.defs.externalEnums )
 			watcher.watchEnum(ed);
 
 		selectionTool.clear();
+		needSaving = false;
 		checkAutoLayersCache( (anychange)->{
 			if( anychange )
 				needSaving = true;
 		});
-
-		needSaving = tilesetChanged;
 
 		// Check level caches
 		if( !project.isBackup() ) {
@@ -570,6 +565,16 @@ class Editor extends Page {
 		}
 		else
 			N.error("Unknown watched image changed: "+relPath);
+	}
+
+	public function scheduleAtlasRepair(td:data.def.TilesetDef) {
+		var original = project;
+		delayer.addF(()->{
+			if( project!=original || project.defs.getTilesetDef(td.uid)!=td ) return;
+			if( reloadTileset(td,true) ) needSaving = true;
+			levelRender.invalidateAll();
+			worldRender.invalidateAll();
+		},1);
 	}
 
 	function reloadTileset(td:data.def.TilesetDef, isInitialLoading=false) {
@@ -2212,7 +2217,7 @@ class Editor extends Page {
 				var td = curLayerInstance.getTilesetDef();
 				if( isWriteTool && td==null )
 					return refuse(L.t._("No tileset assigned: choose a tileset for this layer."));
-				if( isWriteTool && td!=null && !td.isAtlasLoaded() )
+				if( isWriteTool && td!=null && !td.ensureAtlasLoaded() )
 					return refuse(L.t._("Tileset not loaded: wait for it or check the image path."));
 				return allow();
 
@@ -4012,6 +4017,7 @@ class Editor extends Page {
 
 	override function onDispose() {
 		mapEvents.dispose();
+		if( project!=null ) project.disposeImages();
 		if( project!=null && project.archive!=null ) {
 			var archive = project.archive;
 			// CrashReport may still need the working files during this frame.
@@ -4105,6 +4111,7 @@ class Editor extends Page {
 		super.postUpdate();
 		ge.onEndOfFrame();
 		trimLevelCache();
+		if( project!=null && !isLocked() ) project.atlases.trim();
 		cursor.update();
 	}
 

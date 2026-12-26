@@ -76,6 +76,7 @@ class EditTilesetDefs extends ui.modal.Panel {
 
 	public function selectTileset(td:data.def.TilesetDef) {
 		curTd = td;
+		if( td!=null ) td.ensureAtlasLoaded();
 		updateList();
 		updateForm();
 		updateTilesetPreview();
@@ -98,7 +99,7 @@ class EditTilesetDefs extends ui.modal.Panel {
 
 		// Picker / tagger
 		jPickerWrapper.show();
-		if( curTd.isAtlasLoaded() )
+		if( curTd.ensureAtlasLoaded() )
 			if( curTd.isUsingEmbedAtlas() )
 				new ui.Tileset(jPickerWrapper, curTd);
 			else
@@ -340,6 +341,19 @@ class EditTilesetDefs extends ui.modal.Panel {
 				jLi.click( function(_) selectTileset(td) );
 
 				ContextMenu.attachTo_new(jLi, (ctx:ContextMenu)->{
+					if( td.relPath!=null ) {
+						var available = project.atlases.canUnload(td.relPath);
+						ctx.addAction({
+							label: L.untranslated("卸载图集缓存"),
+							subText: L.untranslated(!td.isAtlasLoaded() ? "未加载" : available ? "已缓存" : "使用中"),
+							enable: ()->available,
+							cb: ()->{
+								if( project.atlases.unload(td.relPath) )
+									N.quick("已卸载图集缓存 "+td.identifier);
+							},
+							separatorAfter:true,
+						});
+					}
 					ctx.addElement( Ctx_CopyPaster({
 						elementName: "tileset",
 						clipType: CTilesetDef,

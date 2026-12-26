@@ -22,6 +22,8 @@ class TilesetDef {
 
 	var opaqueTiles : Null< haxe.ds.Vector<Bool> >;
 	var averageColorsCache : Null< Map<Int,Int> >; // ARGB Int
+	var packedPixels:Null<{opaqueTiles:String, averageColors:String}>;
+	var repairPending = false;
 
 	public var pxWid = 0;
 	public var pxHei = 0;
@@ -60,14 +62,32 @@ class TilesetDef {
 
 	public inline function isUsingEmbedAtlas() return embedAtlas!=null;
 
-	function getOrLoadTilesetImage() {
+	/** Demand boundary for a renderer, picker or editing tool. Metadata queries
+		(including toJson) must never decode an image or notify the editor. */
+	public function ensureAtlasLoaded():Bool {
+		if( !hasAtlasPointer() || repairPending ) return false;
+		var img = getOrLoadTilesetImage();
+		if( img==null || pxWid!=img.pixels.width || pxHei!=img.pixels.height ) {
+			// Defer the normal lost-file/resize workflow until after this render.
+			if( Editor.exists() && Editor.ME.project==_project ) {
+				repairPending = true;
+				Editor.ME.scheduleAtlasRepair(this);
+			}
+			return false;
+		}
+		_project.atlases.touch(relPath);
+		if( !hasValidPixelData() ) buildPixelData(null,true);
+		return true;
+	}
+
+	function getOrLoadTilesetImage() : Null<data.DataTypes.CachedImage> {
 		if( !hasAtlasPointer() )
 			return null;
 		else
 			return embedAtlas!=null ? _project.getOrLoadEmbedImage(embedAtlas) : _project.getOrLoadImage(relPath);
 	}
 
-	function getOrLoadTilesetImageSub(x:Int, y:Int, w:Int, h:Int) {
+	function getOrLoadTilesetImageSub(x:Int, y:Int, w:Int, h:Int) : Null<data.DataTypes.CachedImage> {
 		if( !hasAtlasPointer() )
 			return null;
 		else if( embedAtlas!=null )
@@ -78,6 +98,7 @@ class TilesetDef {
 
 	@:allow(data.Project)
 	function unsafeRelPathChange(newRelPath:Null<String>) { // should ONLY be used in specific circonstances
+		if( relPath!=newRelPath ) clearTileCache();
 		relPath = newRelPath;
 	}
 
@@ -103,6 +124,8 @@ class TilesetDef {
 		if( !keepPath )
 			relPath = null;
 		pxWid = pxHei = 0;
+		repairPending = false;
+		clearPixelData();
 		clearTileCache();
 		savedSelections = [];
 	}
@@ -154,7 +177,7 @@ class TilesetDef {
 				return { ids:sel.ids, mode:JsonTools.writeEnum(sel.mode, false) }
 			}),
 
-			cachedPixelData: !hasValidPixelData() ? null : {
+			cachedPixelData: !hasValidPixelData() ? null : packedPixels!=null ? packedPixels : {
 				opaqueTiles: {
 					var buf = new StringBuf();
 					var zero = "0".charCodeAt(0);
@@ -207,21 +230,8 @@ class TilesetDef {
 		if( json.cachedPixelData!=null ) {
 			var size = td.cWid*td.cHei;
 			var data = json.cachedPixelData;
-			if( data.opaqueTiles!=null && data.opaqueTiles.length==size && data.averageColors!=null && data.averageColors.length%4==0 ) {
-				td.opaqueTiles = new haxe.ds.Vector(size);
-				var one = "1".code;
-				for(i in 0...size)
-					td.opaqueTiles[i] = data.opaqueTiles.charCodeAt(i)==one;
-
-				td.averageColorsCache = new Map();
-				var pos = 0;
-				var tid = 0;
-				while( pos<data.averageColors.length ) {
-					td.averageColorsCache.set( tid, dn.legacy.Color.hex3ToInt_ARGB( data.averageColors.substr(pos,4) ) );
-					tid++;
-					pos+=4;
-				}
-			}
+			if( data.opaqueTiles!=null && data.opaqueTiles.length==size && data.averageColors!=null && data.averageColors.length==size*4 )
+				td.packedPixels = data;
 		}
 
 		var arr = JsonTools.readArray( json.savedSelections );
@@ -272,6 +282,10 @@ class TilesetDef {
 		}
 		else {
 			App.LOG.fileOp(' -> Loaded ${img.bytes.length} bytes.');
+			repairPending = false;
+			_project.atlases.touch(relPath);
+			if( oldRelPath!=relPath || oldPxWid!=img.pixels.width || oldPxHei!=img.pixels.height )
+				clearPixelData();
 			App.LOG.fileOp(' -> Decoded ${img.pixels.width}x${img.pixels.height} pixels.');
 
 			// Update dimensions
@@ -405,7 +419,12 @@ class TilesetDef {
 	}
 
 
-	public inline function getAverageTileColor(tid:Int) : dn.Col {
+	public function getAverageTileColor(tid:Int) : dn.Col {
+		if( packedPixels!=null && tid>=0 && tid<packedPixels.opaqueTiles.length ) {
+			if( averageColorsCache==null ) averageColorsCache = [];
+			if( !averageColorsCache.exists(tid) )
+				averageColorsCache.set(tid,dn.legacy.Color.hex3ToInt_ARGB(packedPixels.averageColors.substr(tid*4,4)));
+		}
 		return averageColorsCache!=null && averageColorsCache.exists(tid) ? averageColorsCache.get(tid) : 0x888888;
 	}
 
@@ -610,24 +629,23 @@ class TilesetDef {
 	}
 
 	public inline function getAtlasTile() : Null<h2d.Tile> {
-		return isAtlasLoaded() ? h2d.Tile.fromTexture( getOrLoadTilesetImage().tex ) : null;
+		return ensureAtlasLoaded() ? h2d.Tile.fromTexture( getOrLoadTilesetImage().tex ) : null;
 	}
 
+	@:allow(data.Project)
 	function clearTileCache() {
 		cachedTiles = new Map();
+		if( packedPixels!=null ) averageColorsCache = null;
 	}
 
-	inline function getCachedTile(x:Int, y:Int) {
-		if( !isAtlasLoaded() )
-			return makeErrorTile(tileGridSize);
-		else {
-			var cachedTileId = Std.int(x/tileGridSize) + Std.int(y/tileGridSize) * 100000;
-			if( !cachedTiles.exists(cachedTileId) ) {
-				var t = getAtlasTile().sub( x, y, tileGridSize, tileGridSize );
-				cachedTiles.set(cachedTileId, t);
-			}
-			return cachedTiles.get(cachedTileId);
+	function getCachedTile(x:Int, y:Int) {
+		var cachedTileId = Std.int(x/tileGridSize) + Std.int(y/tileGridSize) * 100000;
+		if( !cachedTiles.exists(cachedTileId) ) {
+			var atlas = getAtlasTile();
+			if( atlas==null ) return makeErrorTile(tileGridSize);
+			cachedTiles.set(cachedTileId,atlas.sub(x,y,tileGridSize,tileGridSize));
 		}
+		return cachedTiles.get(cachedTileId);
 
 	}
 
@@ -643,13 +661,16 @@ class TilesetDef {
 
 
 	public inline function getTileRect(r:ldtk.Json.TilesetRect) : h2d.Tile {
-		if( isAtlasLoaded() )
-			return getAtlasTile().sub( r.x, r.y, r.w, r.h );
+		var atlas = getAtlasTile();
+		if( atlas!=null )
+			return atlas.sub( r.x, r.y, r.w, r.h );
 		else
 			return makeErrorTile(tileGridSize);
 	}
 
-	public inline function isTileOpaque(tid:Int) {
+	public function isTileOpaque(tid:Int) {
+		if( packedPixels!=null ) return packedPixels.opaqueTiles.charCodeAt(tid)=="1".code;
+		if( opaqueTiles==null && !ensureAtlasLoaded() ) return false;
 		return opaqueTiles!=null ? opaqueTiles[tid]==true : false;
 	}
 
@@ -695,11 +716,15 @@ class TilesetDef {
 	}
 
 	public inline function hasValidPixelData() {
-		return isAtlasLoaded()
-			&& opaqueTiles!=null && opaqueTiles.length==cWid*cHei
-			&& averageColorsCache!=null;
+		return hasAtlasPointer() && (packedPixels!=null ? packedPixels.opaqueTiles.length==cWid*cHei
+			: opaqueTiles!=null && opaqueTiles.length==cWid*cHei && averageColorsCache!=null);
 	}
 
+	function clearPixelData() {
+		packedPixels = null;
+		opaqueTiles = null;
+		averageColorsCache = null;
+	}
 
 	public function buildPixelDataAndNotify(runImmediately=false) {
 		buildPixelData( Editor.ME.ge.emit.bind(TilesetDefPixelDataCacheRebuilt(this)), runImmediately );
@@ -710,6 +735,7 @@ class TilesetDef {
 			return false;
 
 		App.LOG.general("Init pixel data cache for "+relPath);
+		packedPixels = null;
 		opaqueTiles = new haxe.ds.Vector( cWid*cHei );
 		averageColorsCache = new Map();
 		var img = getOrLoadTilesetImage();
@@ -806,7 +832,7 @@ class TilesetDef {
 	/*** JS API *********************************/
 	public function createAtlasHtmlImage() : js.html.Image {
 		var img = new js.html.Image();
-		if( isAtlasLoaded() ) {
+		if( ensureAtlasLoaded() ) {
 			var imgData = getOrLoadTilesetImage();
 			img.src = 'data:image/png;base64,${imgData.base64}';
 		}
@@ -817,7 +843,7 @@ class TilesetDef {
 		if( !jCanvas.is("canvas") )
 			throw "Not a canvas";
 
-		if( !isAtlasLoaded() )
+		if( !ensureAtlasLoaded() )
 			return;
 
 		var canvas = Std.downcast(jCanvas.get(0), js.html.CanvasElement);
@@ -844,7 +870,7 @@ class TilesetDef {
 	}
 
 	inline function isTileInBounds(tid:Int) {
-		return isAtlasLoaded()
+		return ensureAtlasLoaded()
 			&& getTileSourceX(tid)>=0 && getTileSourceX(tid)+tileGridSize-1 < pxWid
 			&& getTileSourceY(tid)>=0 && getTileSourceY(tid)+tileGridSize-1 < pxHei;
 	}
@@ -873,7 +899,7 @@ class TilesetDef {
 
 	public function createTileHtmlImageFromTileId(tid:Int, ?imgWid:Int, ?imgHei:Int) : js.jquery.JQuery {
 		var jImg =
-			if( isAtlasLoaded() && isTileInBounds(tid) ) {
+			if( ensureAtlasLoaded() && isTileInBounds(tid) ) {
 				var imgData = getOrLoadTilesetImage();
 				var subPixels = imgData.pixels.sub(getTileSourceX(tid), getTileSourceY(tid), tileGridSize, tileGridSize);
 				var b64 = haxe.crypto.Base64.encode( subPixels.toPNG() );
@@ -897,7 +923,7 @@ class TilesetDef {
 
 	public function createTileHtmlImageFromRect(r:ldtk.Json.TilesetRect, ?imgWid:Int, ?imgHei:Int) : js.jquery.JQuery {
 		var jImg =
-			if( isAtlasLoaded() && isTileRectInBounds(r) ) {
+			if( ensureAtlasLoaded() && isTileRectInBounds(r) ) {
 				var imgData = getOrLoadTilesetImageSub(r.x, r.y, r.w, r.h);
 				var subPixels = imgData.pixels;
 				var b64 = imgData.base64;
@@ -919,7 +945,7 @@ class TilesetDef {
 	}
 
 	public function createTileHtmlUri(tid:Int, ?imgWid:Int, ?imgHei:Int) : Null<String> {
-		if( !isAtlasLoaded() || !isTileInBounds(tid) )
+		if( !ensureAtlasLoaded() || !isTileInBounds(tid) )
 			return null;
 
 		var imgData = getOrLoadTilesetImage();
@@ -938,7 +964,7 @@ class TilesetDef {
 
 
 	public function drawTileTo2dContext(ctx:js.html.CanvasRenderingContext2D, tileId:Int, toX=0, toY=0, scaleX=1.0, scaleY=1.0) {
-		if( !isAtlasLoaded() )
+		if( !ensureAtlasLoaded() )
 			return;
 
 		if( !isTileInBounds(tileId) )
@@ -957,7 +983,7 @@ class TilesetDef {
 
 
 	inline function isTileRectInBounds(r:ldtk.Json.TilesetRect) {
-		return isAtlasLoaded()
+		return ensureAtlasLoaded()
 			&& r.x>=0 && r.x+r.w-1<pxWid
 			&& r.y>=0 && r.y+r.h-1<pxHei;
 	}
@@ -971,7 +997,7 @@ class TilesetDef {
 	}
 
 	public function drawTileRectTo2dContext(ctx:js.html.CanvasRenderingContext2D, rect:ldtk.Json.TilesetRect, toX=0, toY=0, scaleX=1.0, scaleY=1.0) {
-		if( !isAtlasLoaded() )
+		if( !ensureAtlasLoaded() )
 			return;
 
 		if( !isTileRectInBounds(rect) )
@@ -990,7 +1016,7 @@ class TilesetDef {
 
 
 	public function getTileHtmlImg(tileRect:ldtk.Json.TilesetRect) : Null<js.html.Image> {
-		if( !isAtlasLoaded() )
+		if( !ensureAtlasLoaded() )
 			return null;
 
 		if( !isTileRectInBounds(tileRect) )

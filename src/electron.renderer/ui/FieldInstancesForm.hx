@@ -602,7 +602,7 @@ class FieldInstancesForm {
 
 			case F_Tile:
 				var td = project.defs.getTilesetDef(fi.def.tilesetUid);
-				if( td==null || !td.isAtlasLoaded() ) {
+				if( td==null || !td.ensureAtlasLoaded() ) {
 					// Tileset error
 					jTarget.append('<div class="warning">Invalid tileset in field definition.</div>');
 				}

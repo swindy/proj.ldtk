@@ -10,6 +10,8 @@ import js.node.Path;
 class MapEvents {
 	public static function findAtlas(o:Dynamic):Null<String> {
 		final dir = Path.dirname(o.path);
+		EventUi.prepareAtlas(o.path,
+			o.atlasPath!=null && o.atlasPath!="" ? o.atlasPath : "atlas/actors.png");
 		final paths:Array<String> = [];
 		if (o.atlasPath != null && o.atlasPath != "")
 			paths.push(Path.resolve(dir,o.atlasPath));

@@ -154,7 +154,7 @@ class App extends dn.Process {
 			#if debug
 			if( fixture!=null ) {
 				settings.v.lastKnownVersion = Const.getAppVersionStr();
-				if( fixture.name=="archive-cache" )
+				if( fixture.name=="archive-cache" || fixture.name=="archive-atlas" )
 					js.Browser.window.setTimeout(()->{
 						IpcRenderer.invoke("playtest:result",{status:"failed",message:"Cache test stalled: "+js.Browser.document.body.innerText.substr(-650)});
 					},45000);
@@ -191,6 +191,10 @@ class App extends dn.Process {
 						}
 						if( fixture.name=="archive-cache" ) {
 							misc.LevelCacheTest.run(p,level,fixture);
+							return;
+						}
+						if( fixture.name=="archive-atlas" ) {
+							misc.AtlasCacheTest.run(p,level,fixture);
 							return;
 						}
 						page.Editor.ME.selectLevel(level);

@@ -17,6 +17,8 @@ class DatabaseImages {
 	];
 
 	static function portraits(path:String):Null<String> {
+		try EventUi.prepareAtlas(path,"atlas/portraits.png")
+		catch (_:Dynamic) return null;
 		final sources = [
 			Path.join(Path.dirname(path),"atlas/portraits.png"),
 			js.Node.process.env["TUN_PORTRAITS"],

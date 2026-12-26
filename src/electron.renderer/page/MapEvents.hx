@@ -82,7 +82,7 @@ class MapEvents {
 			marks.removeChildren();
 			var atlas = editor.project.defs.getTilesetDef(null,"Actors");
 			var images:Dynamic = null;
-			if( atlas!=null && atlas.tileGridSize==SIZE && atlas.isAtlasLoaded() ) {
+			if( atlas!=null && atlas.tileGridSize==SIZE ) {
 				try images = rpg.MapEvents.previews(editor.project.workPath)
 				catch(_) {} // An unreadable sidecar is reported on edit. Keep placement markers visible.
 			}
@@ -90,7 +90,7 @@ class MapEvents {
 				for(e in li.entityInstances) if( editable(e) ) {
 					var x = gridX(e)*SIZE, y = gridY(e)*SIZE;
 					var frame:Dynamic = images==null ? null : Reflect.field(images,e.iid);
-					if( frame!=null ) {
+					if( frame!=null && atlas.ensureAtlasLoaded() ) {
 						marks.lineStyle(1,0xffcd66);
 						marks.beginFill(0x1c2138,0.85);
 						marks.drawRect(x,y,SIZE,SIZE);

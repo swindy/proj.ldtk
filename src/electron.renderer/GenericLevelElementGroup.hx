@@ -262,7 +262,7 @@ class GenericLevelElementGroup {
 
 							case Tiles:
 								var td = li.getTilesetDef();
-								if( td!=null && td.isAtlasLoaded() )
+								if( td!=null && td.ensureAtlasLoaded() )
 									for( t in li.getGridTileStack(cx,cy) ) {
 										var bmp = new h2d.Bitmap( td.getTileById(t.tileId), ghost );
 										bmp.x = li.pxParallaxX + ( cx + (M.hasBit(t.flips,0)?1:0) ) * li.def.scaledGridSize - bounds.left;

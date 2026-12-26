@@ -815,7 +815,7 @@ class Level {
 				}
 
 			// Level background images
-			if( _cachedFirstError==NoError && bgRelPath!=null && !_project.isImageLoaded(bgRelPath) )
+			if( _cachedFirstError==NoError && bgRelPath!=null && _project.isImageUnavailable(bgRelPath) )
 				_cachedFirstError = InvalidBgImage;
 
 			return _cachedFirstError;

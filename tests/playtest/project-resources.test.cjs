@@ -177,6 +177,41 @@ test('level bodies are requested individually and duplicate levels receive indep
   } finally {reader.close()}
 })
 
+test('atlas names are checked without image reads, including a path supplied only by a layer', t => {
+  const {file, write, roundTrip} = fixture(t)
+  const definitions = ['atlas/tiles.png','shared.png']
+  const images = [...definitions,'atlas/layer.png','atlas/actors.png','atlas/portraits.png']
+  for (const name of images) write('src/'+name,name.repeat(100))
+  write('src/game/database.json',{animations:[{asset:'shared.png'}]})
+  const project = {
+    defs:{tilesets:definitions.map(relPath=>({relPath}))},
+    levels:[{iid:'town',layerInstances:[{__tilesetRelPath:'atlas/layer.png'}]}]
+  }
+  write('src/map.ldtk',project)
+  const {entries,manifest} = collect(file('src/map.ldtk'))
+  const archive = file('in.ldtk')
+  zip.pack(archive,entries,manifest)
+  const reader = zip.open(archive)
+  try {
+    const materialized = []
+    const read = reader.read
+    reader.read = name => {
+      assert.ok(!images.includes(name),'unexpected image read: '+name)
+      return read(name)
+    }
+    const previous = openArchive(reader,name=>materialized.push(name))
+    assert.deepEqual(materialized,['game/database.json','shared.png'])
+    assert.equal(previous.atlasNames.has('atlas/layer.png'),false)
+    project.levels[0] = previous.readLevel('town')
+    assert.deepEqual(materialized,['game/database.json','shared.png'])
+    assert.deepEqual(previous.atlasNames,new Set(images))
+    // No working images exist. Rebuilding the level must reuse its atlas.
+    roundTrip(collect(file('work/map.ldtk'),{previous,projectJson:JSON.stringify(project)}),saved=>{
+      for (const name of images) assert.equal(saved.read(name).toString(),name.repeat(100))
+    })
+  } finally {reader.close()}
+})
+
 test('optional RPG and baked data copied without unrelated settings, backups or tools', t => {
   const {file, write, roundTrip} = fixture(t)
   write('map.ldtk', {levels:[]})
@@ -206,6 +241,12 @@ test('missing resources, mismatched levels and package references outside the ar
   write('Town.ldtkl', {iid:'b', layerInstances:[]})
   assert.throws(() => save({levels:[header]}), /不匹配/)
   const result = save({levels:[{iid:'a', layerInstances:[]}]})
+  const main = JSON.parse(result.entries.get('project.ldtk'))
+  for (const relPath of ['../tiles.png','missing.png','manifest.json','levels/a.ldtkl']) {
+    const altered = new Map(result.entries)
+    altered.set('project.ldtk',JSON.stringify({...main,defs:{tilesets:[{relPath}]}}))
+    assert.throws(()=>roundTrip({...result,entries:altered}),/资源路径/)
+  }
   for (const unsafe of ['../assets.png', 'C:/file', 'no-such-file.png']) {
     const field = {__type:'FilePath', __value:null, realEditorValues:[{id:'V_String', params:[unsafe]}]}
     result.entries.set('levels/a.ldtkl', JSON.stringify({iid:'a', layerInstances:[], fieldInstances:[field]}))

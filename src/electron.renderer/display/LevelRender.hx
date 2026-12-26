@@ -154,6 +154,7 @@ class LevelRender extends dn.Process {
 
 			case LayerInstanceVisiblityChanged(li):
 				applyLayerVisibility(li);
+				invalidateLayer(li,false);
 
 			case AutoLayerRenderingChanged(lis):
 				for(li in lis)
@@ -608,17 +609,18 @@ class LevelRender extends dn.Process {
 		if( !layerRenders.exists(li.layerDefUid) ) {
 			// Create new render
 			var lr = new LayerRender();
-			lr.render(li, autoLayerRendering);
+			lr.render(li, autoLayerRendering, null, li.visible);
 			layerRenders.set(li.layerDefUid, lr);
 			layersWrapper.add( lr.root, editor.project.defs.getLayerDepth(li.def) );
 		}
 		else {
 			// Refresh render
 			var lr = layerRenders.get(li.layerDefUid);
-			lr.render(li, autoLayerRendering);
+			lr.render(li, autoLayerRendering, null, li.visible);
 		}
 
 		applyLayerVisibility(li);
+		editor.project.atlases.requestTrim();
 	}
 
 
