@@ -37,6 +37,14 @@ test('process ownership, duplicate starts, missing exe, unexpected exit',async t
   children[1].emit('close',23)
   await assert.rejects(fail,/23/)
   assert.equal(children[1].killed,undefined)
+  const stale=new PlaytestProcess(dir,(_,args)=>{
+    const child=new EventEmitter()
+    child.kill=()=>child.emit('close',0)
+    fs.writeFileSync(path.join(path.dirname(args[1]),'runtime.json'),JSON.stringify({session:'old',status:'ready'}))
+    return child
+  },160)
+  await assert.rejects(stale.start(req),/超时/)
+  assert.equal(stale.active,null)
   fs.unlinkSync(exe)
   assert.throws(()=>manager.start(req),/游戏程序/)
 })

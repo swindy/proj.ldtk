@@ -20,6 +20,10 @@ function run(name,level,code) {
   assert.equal(result.session,session)
   assert.equal(result.code,code)
   assert.equal(p.status,code)
+  if(name==='playtest' && code===0){
+    assert.equal(result.data.tile0,58)
+    assert.ok(result.data.draws>0)
+  }
   assert.deepEqual(fs.readFileSync(project),source)
 }
 try {
