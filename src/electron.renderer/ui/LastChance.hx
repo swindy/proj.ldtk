@@ -20,7 +20,7 @@ class LastChance extends dn.Process {
 			if( !isActive() )
 				return;
 			App.LOG.general('Restored project using LastChance ("$str")');
-			var restored : data.Project = data.Project.fromJson(backupPath, backup);
+			var restored : data.Project = data.Project.fromJson(backupPath, backup, project.archive);
 			Editor.ME.selectProject(restored);
 			App.LOG.general('Restore complete.');
 			Editor.ME.resetTools();

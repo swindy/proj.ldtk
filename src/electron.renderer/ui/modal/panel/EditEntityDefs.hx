@@ -89,7 +89,7 @@ class EditEntityDefs extends ui.modal.Panel {
 		jModalAndMask.addClass("rpgDatabasePanel");
 		function savedPath():Null<String> {
 			var path = project.filePath.full;
-			return NT.fileExists(path) && !App.ME.isInAppDir(path,true) ? path : null;
+			return NT.fileExists(path) && !App.ME.isInAppDir(path,true) ? project.workPath : null;
 		}
 		// A missing atlas or invalid local playtest profile must not block native entity editing.
 		var atlas:Null<String> = null;

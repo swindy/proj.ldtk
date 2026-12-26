@@ -48,7 +48,8 @@ class OgmoLoader {
 		log.general('Preparing project...');
 		var out = fp.clone();
 		out.extension = Const.FILE_EXTENSION;
-		var p = data.Project.createEmpty(out.full);
+		// Resolve images relative to the original Ogmo source until packaged.
+		var p = data.Project.createEmpty(out.full,false);
 		p.identifierStyle = Free;
 		var world = p.worlds[0];
 		world.worldLayout = Free;

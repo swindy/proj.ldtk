@@ -1,0 +1,104 @@
+// After a debug build, run node tests/playtest/archive-cli.cjs [proj.tun directory or .ldtk file] [tun-game.exe].
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const {randomUUID, createHash} = require('node:crypto')
+const {spawnSync} = require('node:child_process')
+const storage = require('../../app/assets/project-storage.cjs')
+const zip = require('../../app/assets/project-zip.cjs')
+const repo = path.resolve(__dirname, '../..')
+const input = path.resolve(process.argv[2] || path.join(repo,'app/extraFiles/samples/Typical_TopDown_example.ldtk'))
+const source = fs.statSync(input).isDirectory() ? path.join(input,'Arts/Maps/TunShiTianDi.ldtk') : input
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'LDtk 压缩工程-'))
+const digest = data => createHash('sha256').update(data).digest('hex')
+
+function run(name, project, level) {
+  const dir = fs.mkdtempSync(path.join(tmp, name+'-'))
+  const session = randomUUID()
+  const file = path.join(dir, 'request.json')
+  fs.writeFileSync(file, JSON.stringify({version:1, session, project, level,exe:process.argv[3]}))
+  // The debug CLI creates its own userData and project fixture under os.tmpdir().
+  const env = {...process.env, TEMP:dir, TMP:dir, TMPDIR:dir}
+  const p = spawnSync(require('../../app/node_modules/electron'),
+    ['app', '--test-case', name, '--request', file],
+    {cwd:repo, encoding:'utf8', windowsHide:true, timeout:75000, env})
+  assert.ifError(p.error)
+  const output = path.join(dir,'editor.json')
+  const log = p.stderr.slice(-1200) + p.stdout.slice(-1200)
+  assert.ok(fs.existsSync(output), name + ' produced no result\n' + log)
+  const result = JSON.parse(fs.readFileSync(output))
+  assert.equal(result.session, session)
+  assert.equal(result.code, 0, name + ' failed: ' + result.message + '\n' + log)
+  assert.equal(p.status, 0, log)
+  if (level != null) assert.equal(result.data.level, level)
+  return result.data
+}
+
+// Compare rendered tile identities independently of JSON formatting and iteration order.
+function describe(file) {
+  assert.equal(zip.isZip(file), true, file)
+  const archive = zip.open(file)
+  try {
+    const project = JSON.parse(archive.read(archive.project))
+    assert.equal(project.externalLevels, true)
+    const atlases = project.defs.tilesets.filter(t => t.relPath)
+      .map(t => [t.identifier, digest(archive.read(t.relPath))])
+    const assets = archive.names().filter(n => /^(baked|game|atlas)\//.test(n)).sort()
+      .map(n => [n, digest(archive.read(n))])
+    let tiles = 0
+    const levels = project.levels.map(header => {
+      assert.equal(header.layerInstances, null)
+      assert.match(header.externalRelPath, /\.ldtkl$/)
+      const level = JSON.parse(archive.read(header.externalRelPath))
+      assert.equal(level.iid, header.iid)
+      assert.equal(level.identifier, header.identifier)
+      const layers = level.layerInstances.map(layer => {
+        const grid = (layer.gridTiles || []).map(t => [t.px, t.src, t.t, t.f])
+        grid.sort((a,b) => a[0][1] - b[0][1] || a[0][0] - b[0][0])
+        tiles += grid.length
+        return [layer.__identifier, layer.__tilesetDefUid, grid.length, digest(JSON.stringify(grid)),
+          (layer.entityInstances || []).length]
+      })
+      return {id:level.identifier, iid:level.iid, width:level.pxWid, height:level.pxHei, layers}
+    })
+    assert.ok(tiles > 0 && atlases.length > 0, 'The test map needs painted tiles and an atlas')
+    return {iid:project.iid, levels, tiles, atlases, assets}
+  } finally { archive.close() }
+}
+
+try {
+  const fresh = run('archive-new')
+  assert.ok(zip.isZip(fresh.file))
+  run('validate',fresh.file,fresh.level)
+  console.log('PASS default new ZIP project',fresh.level)
+  const original = digest(fs.readFileSync(source))
+  const project = path.join(tmp, '测试地图.ldtk')
+  if (zip.isZip(source)) fs.copyFileSync(source,project)
+  else storage.convert(source,project)
+  const before = describe(project)
+  const inputProject = JSON.parse(storage.readMain(source))
+  assert.equal(before.iid,inputProject.iid)
+  assert.deepEqual(before.levels.map(l => l.iid),inputProject.levels.map(l => l.iid))
+  assert.equal(before.atlases.length,inputProject.defs.tilesets.filter(t => t.relPath).length)
+  const target = before.levels.find(l => l.id === 'place_127') || before.levels[0]
+  const saved = run('archive-save', project, target.id).file
+  assert.ok(path.isAbsolute(saved) && path.relative(tmp, saved).startsWith('archive-save-'),
+    'Expected a separate temporary editor fixture, got ' + saved)
+  assert.deepEqual(describe(saved), before)
+  run('validate', saved, target.id)
+  const exported = storage.exportJson(saved,tmp)
+  assert.ok(!zip.isZip(exported))
+  run('validate',exported,target.id)
+  console.log('PASS standard JSON export and reopen')
+  if (process.argv[3]) {
+    const game = run('playtest',saved,target.id)
+    assert.ok(game.draws>0)
+    console.log('PASS ZIP F6',game.level,game.draws,'draws')
+  }
+  assert.equal(digest(fs.readFileSync(source)), original)
+  console.log('PASS ZIP save and reopen', target.id, before.levels.length, 'levels,',
+    before.tiles, 'tiles,', before.atlases.length, 'tilesets,', before.assets.length, 'resources')
+} finally {
+  fs.rmSync(tmp,{recursive:true, force:true, maxRetries:4})
+}

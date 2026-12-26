@@ -2,34 +2,39 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const {settings} = require('./playtest.cjs')
+const storage = require('./project-storage.cjs')
 
 // CLI always saves an isolated copy, never the input project.
 function fixture(request,dir) {
-  const source = fs.realpathSync.native(request.project)
+  const original = fs.realpathSync.native(request.project)
+  const packed = storage.isZip(original)
+  const source = packed ? fs.realpathSync.native(storage.exportJson(original,dir)) : original
   const root = path.dirname(source)
   const json = JSON.parse(fs.readFileSync(source,'utf8'))
-  const target = json.levels.find(l=>l.identifier===request.level)
+  const levels = [...(json.levels || []), ...(json.worlds || []).flatMap(w => w.levels || [])]
+  const target = levels.find(l=>l.identifier===request.level)
   if (!target) throw Error('Unknown level: '+request.level)
   const scoped = rel => {
     const full = fs.realpathSync.native(path.resolve(root,rel))
-    if (!full.startsWith(root+path.sep)) throw Error('Outside project: '+rel)
+    const relative = path.relative(root,full)
+    if (path.isAbsolute(relative) || relative.split(path.sep)[0]==='..') throw Error('Outside project: '+rel)
     return full
   }
   const entities=new Set()
   const refs=[]
-  const maps=path.join(dir,'maps')
+  const maps=packed ? root : path.join(dir,'maps')
   fs.mkdirSync(maps,{recursive:true})
   function copy(rel) {
     if (!rel) return
     const from=scoped(rel)
     const to=path.join(maps,path.relative(root,from))
     fs.mkdirSync(path.dirname(to),{recursive:true})
-    fs.copyFileSync(from,to)
+    if (from!==to) fs.copyFileSync(from,to)
   }
   if(fs.existsSync(path.join(root,'game/database.json'))) copy('game/database.json')
   if(fs.existsSync(path.join(root,'game/events.json'))) copy('game/events.json')
   for (const ts of json.defs.tilesets) copy(ts.relPath)
-  for (const level of json.levels) {
+  for (const level of levels) {
     if(level.externalRelPath) copy(level.externalRelPath)
     const actual=level.externalRelPath ? JSON.parse(fs.readFileSync(scoped(level.externalRelPath))) : level
     if (actual.iid!==level.iid) throw Error('Level IID mismatch: '+level.identifier)
@@ -51,8 +56,9 @@ function fixture(request,dir) {
   json.simplifiedExport=false
   json.imageExportMode='None'
   json.flags=[...new Set([...(json.flags||[]),'IgnoreBackupSuggest'])]
-  const project=path.join(maps,path.basename(source))
-  fs.writeFileSync(project,JSON.stringify(json))
+  const project=packed ? path.join(dir,'fixture.ldtk') : path.join(maps,path.basename(source))
+  if (packed) storage.convert(source,project,JSON.stringify(json))
+  else fs.writeFileSync(project,JSON.stringify(json))
   return {project,iid:json.iid,level:target.identifier,levelIid:target.iid}
 }
 
@@ -77,16 +83,16 @@ function install(app,ipc,argv,timeout=60000) {
   try {
     req=JSON.parse(fs.readFileSync(file))
     const name=argv[index+1]
-    if(req.version!==1 || !req.session || !['validate','playtest','npc-create','village-create'].includes(name))
+    if(req.version!==1 || !req.session || !['validate','playtest','npc-create','village-create','archive-save','archive-new'].includes(name))
       return finish(2,'Invalid test request')
     const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ldtk-test-'))
     app.setPath('userData',tmp)
-    const test=fixture(req,tmp)
+    const test=name==='archive-new' ? {project:path.join(tmp,'新地图.ldtk')} : fixture(req,tmp)
     const dir=path.join(tmp,'settings')
     if(name==='playtest') settings(dir,test.iid,test.project).set(req.exe,path.dirname(test.project))
     ipc.on('playtest:fixture',e=>{e.returnValue={...test,name,dir}})
     ipc.handle('playtest:result',(_,data)=>{
-      const ok=data.status==='ready' && data.level===test.level
+      const ok=data.status==='ready' && (name==='archive-new' || data.level===test.level)
       finish(ok?0:4,data.message||data.status,data)
     })
     return dir

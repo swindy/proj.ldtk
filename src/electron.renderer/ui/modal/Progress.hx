@@ -98,6 +98,9 @@ class Progress extends ui.Modal {
 	}
 
 	public function cancel() {
+		// A callback can cancel its own queue during the current frame.
+		curOps.resize(0);
+		onComplete = null;
 		destroy();
 	}
 

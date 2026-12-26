@@ -18,9 +18,10 @@ class PlaytestProcess {
     const cfg = settings(this.dir,iid,project).get()
     if (!cfg) throw Error('请先在 Project 设置中保存本工程的试玩配置')
     const {exe} = validate(project,cfg.exe,cfg.root)
-    const json = JSON.parse(fs.readFileSync(project,'utf8'))
+    const json = JSON.parse(require('./project-storage.cjs').readMain(project))
     if (json.iid !== iid) throw Error('工程 IID 不匹配')
-    if (mode === 'level' && !json.levels.some(l => l.identifier === level)) throw Error('找不到关卡 ' + level)
+    const levels = [...(json.levels || []), ...(json.worlds || []).flatMap(w => w.levels || [])]
+    if (mode === 'level' && !levels.some(l => l.identifier === level)) throw Error('找不到关卡 ' + level)
     const session = crypto.randomUUID()
     const dir = fs.mkdtempSync(path.join(os.tmpdir(),'ldtk-play-'))
     const file = path.join(dir,'request.json')

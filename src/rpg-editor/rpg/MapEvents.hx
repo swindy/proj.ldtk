@@ -17,7 +17,7 @@ class MapEvents {
 			paths.push(Path.join(dir,"atlas/actors.png"));
 			paths.push(js.Node.process.env["TUN_ACTORS"]);
 			if (o.settingsDir != null) {
-				final runtime = EventUi.asset("playtest.cjs").settings(o.settingsDir,o.projectIid,o.path).get();
+				final runtime = EventUi.asset("playtest.cjs").settings(o.settingsDir,o.projectIid,o.settingsPath ?? o.path).get();
 				if (runtime?.exe != null)
 					paths.push(Path.resolve(Path.dirname(runtime.exe),"../../../build/village/atlas/actors.png"));
 			}

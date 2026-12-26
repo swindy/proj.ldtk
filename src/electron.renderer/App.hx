@@ -157,6 +157,14 @@ class App extends dn.Process {
 				js.Browser.window.addEventListener("error", (err:Dynamic)->{
 					IpcRenderer.invoke("playtest:result",{status:"failed",message:Std.string(err.message)+" "+Std.string(err.error?.stack).substr(0,450)});
 				});
+				if( fixture.name=="archive-new" ) {
+					var p = data.Project.createEmpty(fixture.project);
+					new ui.ProjectSaver(this,p,ok->{
+						if( p.archive!=null ) p.archive.close();
+						IpcRenderer.invoke("playtest:result",{status:ok?"ready":"failed",file:p.filePath.full,level:p.worlds[0].levels[0].identifier});
+					});
+					return;
+				}
 				loadProject(fixture.project, null, p -> {
 					if( p==null ) {
 						IpcRenderer.invoke("playtest:result", {status:"failed", message:"Load failed"});
@@ -178,7 +186,14 @@ class App extends dn.Process {
 							return;
 						}
 						page.Editor.ME.selectLevel(level);
-						if( fixture.name=="npc-create" || fixture.name=="village-create" ) {
+						if( fixture.name=="archive-save" ) {
+							page.Editor.ME.saveForPlaytest(outcome -> switch outcome {
+								case Saved(file):
+									IpcRenderer.invoke("playtest:result",{status:"ready",level:level.identifier,file:file});
+								case _: IpcRenderer.invoke("playtest:result",{status:"failed",message:Std.string(outcome)+" "+js.Browser.document.body.innerText.substr(-600)});
+							});
+						}
+						else if( fixture.name=="npc-create" || fixture.name=="village-create" ) {
 							var layer=level.getLayerInstance(p.defs.getLayerDef("Entities"));
 							var npc=p.defs.getEntityDef("NPC");
 							var ei=layer.createEntityInstance(npc);

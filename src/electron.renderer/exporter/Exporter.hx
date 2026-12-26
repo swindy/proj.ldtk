@@ -89,6 +89,13 @@ class Exporter {
 	}
 
 	function remapRelativePath(relPath:String) : String {
+		if( p.archive!=null ) {
+			// A Tiled export must keep working after the private editor cache closes.
+			var dest = dn.FilePath.fromFile(outputPath.directoryWithSlash+"assets/"+relPath);
+			NT.createDirs(dest.directory);
+			NT.copyFile(p.makeAbsoluteFilePath(relPath),dest.full);
+			return "assets/"+relPath;
+		}
 		var fp = dn.FilePath.fromFile(relPath);
 		if( fp.hasDriveLetter() )
 			return relPath; // it's actually an absolute path

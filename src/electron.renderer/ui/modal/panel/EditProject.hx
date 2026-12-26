@@ -149,6 +149,33 @@ class EditProject extends ui.modal.Panel {
 		// The local playtest controls are bound once, outside this refresh.
 		var jForms = jContent.find("dl.form:not(.runtimeForm)");
 		jForms.off().find("*").off();
+		var packed = project.archive!=null;
+		jForms.find(".storageFormat").text(packed ? "ZIP 工程包 (.ldtk)" : "标准 JSON 工程");
+		jForms.find(".storageHint").text(packed
+			? "关卡和工程资源保存在同一个文件中。导出时会在所选目录下新建文件夹。"
+			: "直接保存会保留原格式。另存为 .ldtk 可将关卡和资源一起打包。");
+		var copy = jForms.find(".storageCopy");
+		copy.text(packed ? "导出标准 JSON 工程…" : "另存为 ZIP 工程…");
+		if( project.isBackup() ) copy.hide();
+		else copy.click(_->{
+			if( !packed ) {
+				editor.onSave(true);
+				return;
+			}
+			dn.js.ElectronDialogs.openDir(project.getProjectDir(), dir->{
+				editor.onSave(false, null, ()->{
+					try {
+						var output = ProjectStorage.exportJson(project.filePath.full, dir);
+						N.success("已导出标准 JSON 工程");
+						JsTools.locateFile(output,true);
+					}
+					catch(e:Dynamic) N.error(L.untranslated(StringTools.htmlEscape(Std.string(e))));
+				});
+			});
+		});
+		if( packed ) {
+			jForms.find('[for="externalLevels"],[for="useAppExtension"],#externalLevels,#useAppExtension').parent().hide();
+		}
 
 		// Simplified format adjustments
 		if( project.simplifiedExport )
@@ -263,7 +290,7 @@ class EditProject extends ui.modal.Panel {
 			recommendSaving();
 		}
 		var jLocate = jForms.find("#externalLevels").siblings(".locate").empty();
-		if( project.externalLevels )
+		if( !packed && project.externalLevels )
 			jLocate.append( JsTools.makeLocateLink(project.getAbsExternalFilesDir(), false) );
 
 		// Image export

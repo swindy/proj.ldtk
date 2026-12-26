@@ -38,7 +38,7 @@ class Events {
 			levels = [for (world in (project.worlds:Array<Dynamic>)) for (level in (world.levels:Array<Dynamic>)) level];
 		for (level in levels) {
 			final rel:String = level.externalRelPath;
-			final data = rel != null && rel != "" ? read(Path.resolve(Path.dirname(p),rel)) : level;
+			final data = level.layerInstances == null && rel != null && rel != "" ? read(Path.resolve(Path.dirname(p),rel)) : level;
 			if (data.layerInstances == null) continue;
 			for (layer in (data.layerInstances:Array<Dynamic>)) {
 				if (layer.entityInstances == null) continue;
@@ -178,7 +178,9 @@ class Events {
 		final target = file(p);
 		Fs.mkdirSync(Path.dirname(target),cast {recursive:true});
 		final tmp = target + "." + uuid() + ".tmp";
+		final storage:Dynamic = EventUi.asset("project-storage.cjs");
 		function cleanup() {
+			storage.cancelEvents(p,tmp);
 			if (Fs.existsSync(tmp)) Fs.unlinkSync(tmp);
 		}
 		try Fs.writeFileSync(tmp,Json.stringify(data,null,"  ") + "\n",{flag:FsOpenFlag.WriteCheck})
@@ -186,10 +188,11 @@ class Events {
 			if (error.code != "EEXIST") cleanup();
 			throw error;
 		}
+		storage.stageEvents(p,tmp);
 		return {
 			commit:() -> {
 				drafts.set(p,data);
-				Fs.renameSync(tmp,target);
+				storage.publish(p,tmp,target);
 				drafts.remove(p);
 			},
 			cancel:cleanup

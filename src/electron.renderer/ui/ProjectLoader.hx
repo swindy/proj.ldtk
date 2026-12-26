@@ -18,6 +18,7 @@ class ProjectLoader {
 	var onError : LoadingError->Void;
 	var needReSaving = false;
 	var fixedLevelPaths : Array<String> = [];
+	var archive : Null<misc.ProjectStorage.EditorArchive>;
 
 	public function new(filePath:String, onLoad, onError) {
 		log = new dn.Log();
@@ -51,11 +52,15 @@ class ProjectLoader {
 			label: 'Reading $fileName...',
 			cb: ()->{
 				log.add(tag, 'Loading project $fileName...');
-				raw = try NT.readFileString(filePath)
-					catch(err:Dynamic) {
-						error( FileRead( Std.string(err) ) );
-						null;
-					}
+				raw = try {
+					if( ProjectStorage.isZip(filePath) )
+						archive = ProjectStorage.create(filePath);
+					NT.readFileString(archive==null ? filePath : archive.workPath);
+				}
+				catch(err:Dynamic) {
+					error( FileRead( Std.string(err) ) );
+					null;
+				}
 			}
 		});
 
@@ -69,8 +74,10 @@ class ProjectLoader {
 						null;
 					}
 
-				if( json==null )
+				if( json==null ) {
+					if( !progress.destroyed ) error(JsonParse("Empty project"));
 					return;
+				}
 
 				log.add(tag, "  Project appBuildId="+json.appBuildId+" appJsonVersion="+Const.getJsonVersion()+" jsonVersion="+json.jsonVersion);
 
@@ -97,14 +104,11 @@ class ProjectLoader {
 		progress.addOp({
 			label: "Reading project...",
 			cb: ()->{
-				p = try data.Project.fromJson(filePath, json)
-					#if debug ;
-					#else
+				p = try data.Project.fromJson(filePath, json, archive)
 					catch(err:Dynamic) {
 						error( ProjectInit( Std.string(err) ) );
 						null;
 					}
-					#end
 			}
 		});
 
@@ -114,20 +118,26 @@ class ProjectLoader {
 			cb: ()->{
 				if( p.externalLevels ) {
 					var extPath = p.makeAbsoluteFilePath( p.getRelExternalFilesDir() );
-					if( !NT.fileExists(extPath) ) {
+					if( archive==null && !NT.fileExists(extPath) ) {
 						log.error("The external level dir is missing");
 						error( ExternalDirMissing(extPath) );
 						return;
 					}
 
-					// Load external level files
+					var levelProgress = new ui.modal.Progress(L.t._("::file::: Levels...", {file:fileName}), ()->done(p));
+					// Keep the legacy missing-file repair, but never replace a failed
+					// archive entry with a blank level on the next save.
 					function _failedLevel(w:data.World, idx:Int, err:String) {
+						if( archive!=null ) {
+							levelProgress.cancel();
+							error(ProjectInit(err));
+							return;
+						}
 						log.error(err);
 						w.levels.splice(idx,1);
 						w.createLevel(idx);
 					}
 
-					var levelProgress = new ui.modal.Progress(L.t._("::file::: Levels...", {file:fileName}), ()->done(p));
 					log.add(tag, "Loading external levels...");
 					for(w in p.worlds) {
 						var idx = 0;
@@ -138,7 +148,7 @@ class ProjectLoader {
 								cb: ()->{
 									log.add(tag, "  "+l.externalRelPath+"...");
 									var path = p.makeAbsoluteFilePath(l.externalRelPath, false);
-									if( !NT.fileExists(path) ) {
+									if( archive==null && !NT.fileExists(path) ) {
 										// Detect external dir dirty renaming
 										var file = dn.FilePath.extractFileWithExt(l.externalRelPath);
 										path = p.makeAbsoluteFilePath( p.getRelExternalFilesDir()+"/"+file );
@@ -215,6 +225,7 @@ class ProjectLoader {
 	}
 
 	function error(err:LoadingError) {
+		if( archive!=null ) archive.close();
 		if( progress!=null )
 			progress.cancel();
 

@@ -420,10 +420,14 @@ class Home extends Page {
 				if( p!=null ) {
 					ui.modal.MetaProgress.advance();
 					new ui.ProjectSaver(this, p, (ok)->{
+						if( !ok ) {
+							ui.modal.MetaProgress.closeCurrent();
+							return;
+						}
 						ui.modal.MetaProgress.advance();
 						N.success("Success!");
 						App.ME.loadProject(p.filePath.full, (ok)->ui.modal.MetaProgress.completeCurrent());
-					});
+					},p.filePath.full);
 				}
 				else {
 					ui.modal.MetaProgress.closeCurrent();
@@ -469,13 +473,13 @@ class Home extends Page {
 			function _createNew() {
 				var p = data.Project.createEmpty(fp.full);
 
-				var data = ui.ProjectSaver.prepareProjectSavingData(p);
 				new ui.ProjectSaver(this, p, (success)->{
 					if( success ) {
 						N.msg("New project created: "+p.filePath.full);
 						App.ME.loadPage( ()->new Editor(p), true );
 					}
 					else {
+						p.archive.close();
 						N.error("Couldn't create this project file!");
 					}
 				});
@@ -537,7 +541,7 @@ class Home extends Page {
 
 			// Parse project JSON
 			var json : ldtk.Json.ProjectJson = try {
-				var raw = NT.readFileString(pb.projectFp.full);
+				var raw = ProjectStorage.readMain(pb.projectFp.full);
 				haxe.Json.parse(raw);
 			} catch(_) null;
 

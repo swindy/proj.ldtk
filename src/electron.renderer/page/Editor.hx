@@ -232,7 +232,7 @@ class Editor extends Page {
 						return;
 					}
 					try {
-						rpg.Events.beforePlay(path);
+						rpg.Events.beforePlay(project.workPath);
 					} catch(error:Dynamic) {
 						N.error(L.untranslated(StringTools.htmlEscape(Std.string(error))));
 						finish({status:"failed",message:Std.string(error)});
@@ -256,7 +256,7 @@ class Editor extends Page {
 	public function eventAtlasUrl():Null<String> {
 		var atlas = project.defs.getTilesetDef(null,"Actors");
 		return rpg.EventUi.url(rpg.MapEvents.findAtlas({
-			path:project.filePath.full, projectIid:project.iid, settingsDir:Settings.getDir(),
+			path:project.workPath, settingsPath:project.filePath.full, projectIid:project.iid, settingsDir:Settings.getDir(),
 			atlasPath:atlas==null ? null : atlas.relPath
 		}));
 	}
@@ -272,7 +272,7 @@ class Editor extends Page {
 		jMainPanel.find(".rpgEvents").click(_ -> {
 			saveForPlaytest(result -> switch result {
 				case Saved(path):
-					try rpg.EventLibrary.open(js.Browser.document,path,eventAtlasUrl())
+					try rpg.EventLibrary.open(js.Browser.document,project.workPath,eventAtlasUrl())
 					catch(e:Dynamic) N.error(L.untranslated(StringTools.htmlEscape(Std.string(e))));
 				case _:
 			});
@@ -836,7 +836,7 @@ class Editor extends Page {
 							project.filePath.fileName = fileName;
 
 							// Rename sub dir
-							if( NT.fileExists(oldExtDir) ) {
+							if( project.archive==null && NT.fileExists(oldExtDir) ) {
 								App.LOG.fileOp('  Renaming project sub dir...');
 								NT.renameFile(oldExtDir, project.getAbsExternalFilesDir());
 							}
@@ -857,6 +857,10 @@ class Editor extends Page {
 							invalidateAllLevelsCache();
 							App.LOG.fileOp('  Saving project...');
 							new ui.ProjectSaver(this, project, (success)->{
+								if( !success ) {
+									project.filePath = oldProjectFp;
+									return;
+								}
 								// Remove old project file
 								App.LOG.fileOp('  Deleting old project file...');
 								NT.removeFile(oldProjectFp.full);
@@ -2908,7 +2912,7 @@ class Editor extends Page {
 			if( path!=null ) {
 				var old = project.getProjectDir();
 				project.filePath.parseFilePath(path);
-				project.remapAllRelativePaths(old, project.getProjectDir());
+				if( project.archive==null ) project.remapAllRelativePaths(old, project.getProjectDir());
 				needSaving = true;
 			}
 			writeProject(finish);
@@ -2926,8 +2930,30 @@ class Editor extends Page {
 		if( saveAs ) {
 			var oldDir = project.getProjectDir();
 
-			dn.js.ElectronDialogs.saveFileAs(["."+Const.FILE_EXTENSION, ".json"], project.getProjectDir(), function(filePath:String) {
+			var extensions = ["."+Const.FILE_EXTENSION];
+			if( project.archive==null ) extensions.push(".json");
+			dn.js.ElectronDialogs.saveFileAs(extensions, project.getProjectDir(), function(filePath:String) {
+				var dest = dn.FilePath.fromFile(filePath);
+				if( project.archive==null && dest.extension.toLowerCase()==Const.FILE_EXTENSION ) {
+					// Keep the old project, including its resource root, live until conversion succeeds.
+					new ui.ProjectSaver(this, project, success->{
+						if( success ) {
+							needSaving = false;
+							if( onComplete!=null ) onComplete();
+							else App.ME.loadProject(filePath);
+						}
+					},filePath);
+					return;
+				}
+				var previous = project.filePath.clone();
 				project.filePath.parseFilePath( filePath );
+				if( project.archive!=null ) {
+					writeProject(success->{
+						if( !success ) project.filePath = previous;
+						else if( onComplete!=null ) onComplete();
+					});
+					return;
+				}
 				var newDir = project.getProjectDir();
 				App.LOG.fileOp("Remap project paths: "+oldDir+" => "+newDir);
 				project.remapAllRelativePaths(oldDir, newDir);
@@ -2996,7 +3022,7 @@ class Editor extends Page {
 	function onBackupRelink() {
 		dn.js.ElectronDialogs.openFile(project.filePath.directory, (f)->{
 			try {
-				var raw = NT.readFileString(f);
+				var raw = ProjectStorage.readMain(f);
 				var json : ldtk.Json.ProjectJson = haxe.Json.parse(raw);
 				if( json.iid!=project.iid ) {
 					new ui.modal.dialog.Warning(L.t._("The select project doesn't match this backup."));
@@ -3971,6 +3997,11 @@ class Editor extends Page {
 
 	override function onDispose() {
 		mapEvents.dispose();
+		if( project!=null && project.archive!=null ) {
+			var archive = project.archive;
+			// CrashReport may still need the working files during this frame.
+			js.Browser.window.setTimeout(archive.close,0);
+		}
 		#if debug
 		js.Syntax.code("delete window.ldtkPlaytestView");
 		#end

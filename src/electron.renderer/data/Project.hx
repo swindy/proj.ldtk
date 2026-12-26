@@ -10,6 +10,9 @@ class Project {
 	static var EMBED_CACHED_IMAGE_PREFIX = "embed#";
 
 	public var filePath : dn.FilePath; // not stored in JSON
+	public var archive : Null<misc.ProjectStorage.EditorArchive>;
+	public var workPath(get,never):String;
+	inline function get_workPath() return archive==null ? filePath.full : archive.workPath;
 	public var backupOriginalFile : Null<dn.FilePath>; // This represents the path to the original Project from this backup (not stored in JSON)
 	var usedColors : Map<String, Map<Int,Int>> = new Map();
 
@@ -183,6 +186,8 @@ class Project {
 	public function makeRelativeFilePath(absPath:String) {
 		if( absPath==null )
 			return null;
+		if( archive!=null )
+			return archive.importFile(absPath);
 
 		var fp = dn.FilePath.fromFile( absPath );
 		fp.useSlashes();
@@ -201,14 +206,15 @@ class Project {
 		fp.useSlashes();
 		return fp.hasDriveLetter()
 			? fp.full
-			: dn.FilePath.fromFile( filePath.directory +"/"+ relPath ).full;
+			: dn.FilePath.fromFile( (archive==null ? filePath.directory : js.node.Path.dirname(workPath)) +"/"+ relPath ).full;
 	}
 
-	public static function createEmpty(filePath:String) {
+	public static function createEmpty(filePath:String, packed=true) {
 		var p = new Project();
 		p.iid = p.generateUniqueId_UUID();
 		p.dummyWorldIid = p.generateUniqueId_UUID();
 		p.filePath.parseFilePath(filePath);
+		if( packed ) p.archive = ProjectStorage.create();
 		p.createWorld(true);
 
 		return p;
@@ -259,8 +265,9 @@ class Project {
 		return 'Project(worlds=${worlds.length})';
 	}
 
-	public static function fromJson(filePath:String, json:ldtk.Json.ProjectJson) {
+	public static function fromJson(filePath:String, json:ldtk.Json.ProjectJson, ?archive:misc.ProjectStorage.EditorArchive) {
 		var p = new Project();
+		p.archive = archive;
 		if( json.iid==null )
 			json.iid = p.generateUniqueId_UUID();
 		p.iid = JsonTools.readString(json.iid);
@@ -700,7 +707,7 @@ class Project {
 	}
 
 	public function clone() : data.Project {
-		return fromJson( filePath.full, toJson() );
+		return fromJson( filePath.full, toJson(), archive );
 	}
 
 
@@ -864,7 +871,7 @@ class Project {
 		Append required ".."s if the current project is a backup
 	**/
 	public inline function fixRelativePath(relPath:Null<String>) : Null<String> {
-		return relPath==null ? null : isBackup() && backupOriginalFile!=null ? backupOriginalFile.directoryWithSlash + relPath : relPath;
+		return relPath==null ? null : archive==null && isBackup() && backupOriginalFile!=null ? backupOriginalFile.directoryWithSlash + relPath : relPath;
 	}
 
 

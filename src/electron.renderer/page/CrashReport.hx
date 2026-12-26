@@ -99,8 +99,11 @@ class CrashReport extends Page {
 					// Save main file
 					var fp = dir.clone();
 					fp.fileWithExt = unsavedProject.filePath.fileWithExt;
-					var data = ui.ProjectSaver.prepareProjectSavingData(unsavedProject);
-					NT.writeFileString(fp.full, data.projectJsonStr);
+					var data = ui.ProjectSaver.prepareProjectSavingData(unsavedProject, unsavedProject.archive!=null);
+					if( unsavedProject.archive!=null )
+						unsavedProject.archive.save(fp.full, data.projectJsonStr, true);
+					else
+						NT.writeFileString(fp.full, data.projectJsonStr);
 
 					// Save extern levels
 					for(l in data.externLevels) {

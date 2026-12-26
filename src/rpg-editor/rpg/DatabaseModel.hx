@@ -192,7 +192,7 @@ class DatabaseModel {
 		var output = Json.stringify(data,null,"  ")+"\n";
 		try {
 			Fs.writeFileSync(temp,output,{flag:"wx",encoding:"utf8"});
-			Fs.renameSync(temp,dest);
+			EventUi.asset("project-storage.cjs").publish(path,temp,dest);
 		}
 		catch(e:Dynamic) {
 			if( Fs.existsSync(temp) ) Fs.unlinkSync(temp);

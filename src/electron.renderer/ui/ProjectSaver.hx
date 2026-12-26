@@ -33,12 +33,15 @@ class ProjectSaver extends dn.Process {
 	var savingData : Null<FileSavingData>;
 	var onComplete : Null< Bool->Void >;
 	var useMetaBar = false;
+	// Converting a legacy project must never run its external-file cleanup.
+	var packageCopy:Null<String>;
 
 
-	public function new(p:dn.Process, project:data.Project, ?onComplete:(success:Bool)->Void) {
+	public function new(p:dn.Process, project:data.Project, ?onComplete:(success:Bool)->Void, ?packageCopy:String) {
 		super(p);
 
 		this.onComplete = onComplete;
+		this.packageCopy = packageCopy;
 		this.project = project; // WARNING: no clone() here, so the project should NOT be modified during saving!!
 		QUEUE.push(this);
 
@@ -122,7 +125,11 @@ class ProjectSaver extends dn.Process {
 				}
 
 				var dir = project.getAbsExternalFilesDir();
-				if( NT.fileExists(dir) && !NT.isDirectory(dir) ) {
+				if( packageCopy!=null ) {
+					beginNextState();
+					return;
+				}
+				if( project.archive==null && NT.fileExists(dir) && !NT.isDirectory(dir) ) {
 					// An existing dir conflicts
 					var f = project.filePath.fileName;
 					error( L.t._('I need to create a folder named "::name::", but there is a file with the exact same name there.', {name:f} ) );
@@ -167,7 +174,7 @@ class ProjectSaver extends dn.Process {
 
 			case Backup:
 				// var backupDir = project.getAbsExternalFilesDir() + "/backups";
-				if( project.backupOnSave ) {
+				if( packageCopy==null && project.backupOnSave ) {
 					logState();
 					backupProjectFiles(project, ()->{
 						beginNextState();
@@ -194,6 +201,28 @@ class ProjectSaver extends dn.Process {
 
 			case SavingMainFile:
 				logState();
+				if( project.archive!=null || packageCopy!=null ) {
+					var failed:Null<String> = null;
+					ui.modal.Progress.single(L.t._("Saving project archive..."), ()->{
+						try {
+							var json = prepareProjectSavingData(project,true).projectJsonStr;
+							if( packageCopy!=null )
+								ProjectStorage.convert(project.workPath, packageCopy, json);
+							else
+								project.archive.save(project.filePath.full, json);
+						}
+						catch(e:Dynamic) {
+							failed = Std.string(e);
+							App.LOG.error(failed);
+						}
+					}, ()->{
+						if( failed!=null )
+							error(L.untranslated(StringTools.htmlEscape(failed)));
+						else
+							beginState(packageCopy==null ? WritingImages : Done);
+					});
+					return;
+				}
 				var ops : Array<ui.modal.Progress.ProgressOp> = [];
 
 				ops.push({
@@ -388,12 +417,12 @@ class ProjectSaver extends dn.Process {
 				}
 				else {
 					// Delete previous PNG dir
-					NT.removeDir( project.getAbsExternalFilesDir()+"/png" );
+					if( project.archive==null ) NT.removeDir( project.getAbsExternalFilesDir()+"/png" );
 					beginNextState();
 				}
 
 				// Also remove PNG dir if Simplified export is enabled
-				if( project.simplifiedExport )
+				if( project.simplifiedExport && project.archive==null )
 					NT.removeDir( project.getAbsExternalFilesDir()+"/png" );
 
 
@@ -419,7 +448,7 @@ class ProjectSaver extends dn.Process {
 				else {
 					// Remove previous tiled dir
 					var dir = project.getAbsExternalFilesDir() + "/tiled";
-					if( NT.fileExists(dir) )
+					if( project.archive==null && NT.fileExists(dir) )
 						NT.removeDir(dir);
 					beginNextState();
 				}
@@ -446,7 +475,7 @@ class ProjectSaver extends dn.Process {
 				else {
 					// Remove previous GMS dir
 					var dir = project.getAbsExternalFilesDir() + "/gms2";
-					if( NT.fileExists(dir) )
+					if( project.archive==null && NT.fileExists(dir) )
 						NT.removeDir(dir);
 					beginNextState();
 				}
@@ -496,7 +525,7 @@ class ProjectSaver extends dn.Process {
 					}
 				}
 				else {
-					if( NT.fileExists(dirFp.full) )
+					if( project.archive==null && NT.fileExists(dirFp.full) )
 						NT.removeDir(dirFp.full);
 					beginNextState();
 				}
@@ -511,7 +540,7 @@ class ProjectSaver extends dn.Process {
 
 				// Delete empty project dir
 				var dir = project.getAbsExternalFilesDir();
-				if( NT.fileExists(dir) && !NT.dirContainsAnyFile(dir) ) {
+				if( project.archive==null && packageCopy==null && NT.fileExists(dir) && !NT.dirContainsAnyFile(dir) ) {
 					log('Removing empty dir: $dir');
 					NT.removeDir(dir);
 				}
@@ -597,7 +626,7 @@ class ProjectSaver extends dn.Process {
 
 		// List potential external levels
 		var allRelFiles = [ p.filePath.fileWithExt ];
-		if( NT.fileExists(subProjectDir) ) {
+		if( !ProjectStorage.isZip(p.filePath.full) && NT.fileExists(subProjectDir) ) {
 			for( f in NT.readDir(subProjectDir) ) {
 				if( dn.FilePath.extractExtension(f)!=Const.LEVEL_EXTENSION )
 					continue;
