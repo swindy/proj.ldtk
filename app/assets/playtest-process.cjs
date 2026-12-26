@@ -84,7 +84,15 @@ function install(app,ipc,dir) {
   ipc.handle('playtest:start',(ev,req) => manager.start(req, data => {
     if (!ev.sender.isDestroyed()) ev.sender.send('playtest:exit',data)
   }))
-  ipc.handle('playtest:stop',() => manager.stop())
+  ipc.handle('playtest:stop',async () => {
+    const state = manager.active
+    if (!state) return false
+    const closed = new Promise(resolve => state.child.once('close',resolve))
+    manager.stop()
+    await closed
+    return true
+  })
+  app.on('will-quit',() => manager.stop())
   app.on('before-quit',() => manager.stop())
 }
 module.exports = {PlaytestProcess,install}

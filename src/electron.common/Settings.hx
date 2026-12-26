@@ -329,7 +329,9 @@ class Settings {
 		return dn.M.ceil( 64 * ( custDist<0 ? v.nearbyTilesRenderingDist : custDist ) );
 	}
 
+	public static var testDir:Null<String>;
 	public static function getDir() {
+		if( testDir!=null ) return testDir;
 		var path = isRenderer()
 			?	#if debug	dn.js.ElectronTools.getAppResourceDir()
 				#else		dn.js.ElectronTools.getUserDataDir() #end

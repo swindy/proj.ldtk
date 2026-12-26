@@ -1,0 +1,22 @@
+const test=require('node:test')
+const fs=require('node:fs')
+const path=require('node:path')
+const assert=require('node:assert/strict')
+const {install}=require('../../app/assets/playtest-cli.cjs')
+for(const cancel of [true,false]) test(cancel?'cancelled save':'editor timeout',async t=>{
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'cli-'))
+  const cleanup = root=>t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  cleanup(dir)
+  const project=path.join(dir,'map.ldtk')
+  const request=path.join(dir,'request.json')
+  fs.writeFileSync(project,JSON.stringify({iid:'a',defs:{tilesets:[]},levels:[{identifier:'b',layerInstances:[]}]}))
+  fs.writeFileSync(request,JSON.stringify({version:1,session:'s',project,level:'b'}))
+  const code=await new Promise(exit=>{
+    const ipc={on(){},handle(_,cb){if(cancel)cb(null,{status:'cancelled'})}}
+    install({exit,setPath(_,root){cleanup(root)}},ipc,['--test-case','validate','--request',request],25)
+  })
+  const r=JSON.parse(fs.readFileSync(path.join(dir,'editor.json')))
+  assert.equal(code,cancel?4:5)
+  assert.equal(r.code,code)
+  assert.equal(r.message,cancel?'cancelled':'Editor timeout')
+})

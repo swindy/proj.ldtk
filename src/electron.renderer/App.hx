@@ -134,6 +134,13 @@ class App extends dn.Process {
 		fp.useSlashes();
 		APP_RESOURCE_DIR = fp.directoryWithSlash;
 
+		#if debug
+		var fixture:Dynamic = null;
+		if( ET.getRawArgs().contains("--test-case") ) {
+			fixture = IpcRenderer.sendSync("playtest:fixture");
+			Settings.testDir = fixture.dir;
+		}
+		#end
 		// Restore settings
 		loadSettings();
 		settings.save();
@@ -144,6 +151,34 @@ class App extends dn.Process {
 
 		// Start
 		delayer.addS( ()->{
+			#if debug
+			if( fixture!=null ) {
+				settings.v.lastKnownVersion = Const.getAppVersionStr();
+				loadProject(fixture.project, null, p -> {
+					if( p==null ) {
+						IpcRenderer.invoke("playtest:result", {status:"failed", message:"Load failed"});
+						return;
+					}
+					delayer.addS(()->{
+						var level = p.getLevelAnywhere(null,fixture.levelIid);
+						if( level==null ) {
+							IpcRenderer.invoke("playtest:result",{status:"failed",message:"Missing level"});
+							return;
+						}
+						page.Editor.ME.selectLevel(level);
+						if( fixture.name=="validate" )
+							IpcRenderer.invoke("playtest:result",{status:"ready", level:level.identifier});
+						else
+							page.Editor.ME.playtest(result -> {
+								IpcRenderer.invoke("playtest:stop").then(_->{
+									IpcRenderer.invoke("playtest:result",result);
+								});
+							});
+					},0.5);
+				});
+				return;
+			}
+			#end
 			// Look for path and level index in args
 			var path = getArgPath();
 			if( path!=null && !path.isEmpty() && !path.isAbsolute() ) {

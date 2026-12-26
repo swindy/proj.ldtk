@@ -9,6 +9,9 @@ class ElectronMain {
 	static var settings : Settings;
 
 	static function main() {
+		#if debug
+		Settings.testDir = js.Syntax.code("require('./playtest-cli.cjs').install({0},{1},{2})",App,IpcMain,process.argv);
+		#end
 		settings = new Settings();
 
 		// Force best available GPU usage
