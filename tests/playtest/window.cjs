@@ -13,6 +13,12 @@ const data = JSON.parse(fs.readFileSync(path.join(source,'TunShiTianDi.ldtk')))
 const level = data.levels.find(l=>l.identifier==='place_127')
 level.layerInstances = JSON.parse(fs.readFileSync(path.join(source,level.externalRelPath))).layerInstances
 level.externalRelPath=null
+const tiles=level.layerInstances[0].gridTiles
+const donor=tiles.find(tile=>tile.t!==tiles[0].t)
+tiles[0]={...tiles[0],src:donor.src,t:donor.t,f:donor.f}
+const profile=path.join(tmp,'runtime')
+process.env.WEBVIEW2_USER_DATA_FOLDER=profile
+process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=0 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader'
 data.levels=[level]
 data.externalLevels=false
 data.backupOnSave=false
@@ -55,12 +61,17 @@ app.on('browser-window-created',(_,win)=>{
         await until('document.querySelector(".stopPlaytest").style.display!=="none"')
         assert.ok(await js('document.querySelector(".editProject")!=null'))
         console.log('PASS ready',run)
+        if(!run) {
+          assert.equal(JSON.parse(fs.readFileSync(project)).levels[0].layerInstances[0].gridTiles.find(t=>t.px.join()==='0,0').t,donor.t)
+          require('node:child_process').execFileSync('node',['tests/playtest/inspect-window.mjs',profile,String(donor.px[0]+donor.px[1]*level.pxWid)],
+            {timeout:15000,stdio:'inherit',windowsHide:true})
+        }
         await js('document.querySelector(".stopPlaytest").click()')
         await until('document.querySelector(".stopPlaytest").style.display==="none"')
       }
       console.log('PASS desktop start, stop and restart')
       app.exit(0)
-    }catch(e){console.error(e);await js('document.querySelector(â.stopPlaytestâ)?.click()').catch(()=>{});app.exit(1)}
+    }catch(e){ console.error(e); await js('require("electron").ipcRenderer.invoke("playtest:stop")'); app.exit(1) }
   })
 })
 setTimeout(()=>{console.error('timeout');app.exit(1)},90000).unref()
