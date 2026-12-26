@@ -178,7 +178,7 @@ class App extends dn.Process {
 							return;
 						}
 						page.Editor.ME.selectLevel(level);
-						if( fixture.name=="npc-create" ) {
+						if( fixture.name=="npc-create" || fixture.name=="village-create" ) {
 							var layer=level.getLayerInstance(p.defs.getLayerDef("Entities"));
 							var npc=p.defs.getEntityDef("NPC");
 							var ei=layer.createEntityInstance(npc);
@@ -186,6 +186,14 @@ class App extends dn.Process {
 							ei.y=48;
 							ei.getFieldInstance(npc.getFieldDef("characterId"),true).parseValue(0,"17");
 							ei.getFieldInstance(npc.getFieldDef("direction"),true).parseValue(0,"down");
+							if(fixture.name=="village-create") for(id in ["Chest","Door"]){
+								final def=p.defs.getEntityDef(null,id);
+								final object=layer.createEntityInstance(def);
+								object.x=id=="Chest"?80:96;
+								object.y=48;
+								object.getFieldInstance(def.getFieldDef("characterId"),true).parseValue(0,id=="Chest"?"18":"19");
+								object.getFieldInstance(def.getFieldDef("direction"),true).parseValue(0,"down");
+							}
 							level.invalidateJsonCache();
 							page.Editor.ME.saveForPlaytest(outcome -> switch outcome {
 								case Saved(file):

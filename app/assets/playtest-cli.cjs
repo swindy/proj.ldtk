@@ -76,7 +76,7 @@ function install(app,ipc,argv,timeout=60000) {
   try {
     req=JSON.parse(fs.readFileSync(file))
     const name=argv[index+1]
-    if(req.version!==1 || !req.session || !['validate','playtest','npc-create'].includes(name))
+    if(req.version!==1 || !req.session || !['validate','playtest','npc-create','village-create'].includes(name))
       return finish(2,'Invalid test request')
     const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ldtk-test-'))
     app.setPath('userData',tmp)

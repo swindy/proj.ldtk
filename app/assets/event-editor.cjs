@@ -25,6 +25,22 @@ function model(p){
     }
   }
 }
+function village(m,rows){
+  const text=text=>({type:'ShowText',text})
+  const flag={type:'SetSelfSwitch',key:'A',value:true}
+  const used={type:'SelfSwitch',key:'A',value:true}
+  const actions=(commands,conditions=[])=>({...page(),conditions,commands})
+  const templates={
+    NPC:[actions([text('村口的门需要一把钥匙。')])],
+    Chest:[actions([{type:'AddItem',itemId:'key',amount:1},flag,text('获得钥匙。')]),actions([text('箱子已经空了。')],[used])],
+    Door:[actions([{type:'If',condition:{type:'Item',itemId:'key',amount:1},yes:[flag,text('门已打开。')],no:[text('需要钥匙。')]}]),actions([],[used])]
+  }
+  for(const r of rows){
+    if(m.data.bindings[r.iid]||!Object.hasOwn(templates,r.__identifier))continue
+    const event=m.add({version:1,name:r.__identifier+' '+r.__grid,pages:templates[r.__identifier]})
+    m.change(d=>d.bindings[r.iid]=event.id)
+  }
+}
 function open(doc,p){
   const m=model(p),rows=api.entities(p)
   const dialog=doc.createElement('dialog')
@@ -105,6 +121,7 @@ function open(doc,p){
     index=Math.max(0,Math.min(index,all.length-1))
     select(head,all.map((e,i)=>[i,e.name||e.id]),index,v=>{index=+v;current=0})
     button(head,'新建',()=>{index=all.length;m.add();current=0})
+    button(head,'村庄模板',()=>village(m,rows))
     button(head,'撤销',()=>m.undo())
     button(head,'保存',()=>{m.save();dialog.close()})
     button(head,'取消',()=>{api.drafts.delete(p);dialog.close()})
