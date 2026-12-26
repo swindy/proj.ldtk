@@ -15,7 +15,26 @@ function entities(p){
   }
   return rows
 }
+const tables={itemId:'items',actorId:'actors',shopId:'shops',troopId:'troops'}
+function database(p){
+  const target=path.join(path.dirname(p),'game/database.json')
+  const db=fs.existsSync(target)?read(target):require('./database-v1.json')
+  if(db.version!==1) throw Error('game/database.json version')
+  for(const name of Object.values(tables)){
+    const ids=new Set()
+    for(const row of db[name]){
+      if(!row.id||ids.has(row.id))throw Error('game/database.json '+name+' '+row.id)
+      ids.add(row.id)
+    }
+  }
+  return db
+}
+function search(db,k,text=''){
+  const query=text.trim().toLowerCase()
+  return db[tables[k]].filter(r=>(r.name+' '+r.id).toLowerCase().includes(query))
+}
 function validate(p,data){
+  const db=database(p)
   const fail=msg=>{throw Error('game/events.json '+msg)}
   if(data.version!==1 || !Array.isArray(data.events) || !data.bindings) fail('version or structure')
   const rows=entities(p)
@@ -31,6 +50,7 @@ function validate(p,data){
       const dict=spec[t+'s']
       if(!v||!own(dict,v.type))fail(at+'.type')
       for(const [key,type] of Object.entries(dict[v.type]))check(v[key],type,at+'.'+key,depth+1)
+      for(const k of Object.keys(tables))if(k in v && !search(db,k).some(r=>r.id===v[k]))fail(at+'.'+k+' '+v[k])
       if(v.type==='Common'&&!ids.has(v.id))fail(at+'.id')
       if(v.type==='Transfer'&&!rows.some(r=>r.iid===v.entityIid && r.levelIid===v.levelIid && r.__identifier==='SpawnPoint'))fail(at+'.entityIid')
     } else if(['commands','conditions','choices'].includes(t)){
@@ -68,4 +88,4 @@ function beforePlay(p){
   if(drafts.has(p)) save(p,drafts.get(p))
   if(fs.existsSync(file(p))) validate(p,load(p))
 }
-module.exports={spec,entities,load,validate,save,beforePlay,drafts}
+module.exports={database,tables,search,spec,entities,load,validate,save,beforePlay,drafts}

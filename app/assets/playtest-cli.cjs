@@ -26,6 +26,7 @@ function fixture(request,dir) {
     fs.mkdirSync(path.dirname(to),{recursive:true})
     fs.copyFileSync(from,to)
   }
+  if(fs.existsSync(path.join(root,'game/database.json'))) copy('game/database.json')
   if(fs.existsSync(path.join(root,'game/events.json'))) copy('game/events.json')
   for (const ts of json.defs.tilesets) copy(ts.relPath)
   for (const level of json.levels) {

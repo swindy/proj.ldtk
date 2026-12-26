@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "items": [{"id":"key","name":"钥匙","price":5},{"id":"potion","name":"药草","price":3}],
+  "actors": [{"id":"hero","name":"旅人","hp":20,"attack":6}],
+  "troops": [{"id":"scout","name":"巡逻兵","hp":10,"attack":3,"drop":"potion"},{"id":"guard","name":"守将","hp":50,"attack":12,"drop":"key"}],
+  "shops": [{"id":"village","name":"村中杂货店","items":["potion","key"]}]
+}

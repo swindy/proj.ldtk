@@ -41,3 +41,18 @@ test('event page copy, order, undo and reopen',()=>{
   m.save()
   assert.deepEqual(model(p).data,m.data)
 })
+
+test('database search, persisted ID and deleted item detection',()=>{
+  const p=fixture()
+  const db=structuredClone(events.database(p))
+  assert.equal(events.search(db,'itemId','钥匙')[0].id,'key')
+  assert.equal(events.search(db,'actorId','HERO')[0].name,'旅人')
+  const data={version:1,bindings:{},events:[{version:1,id:'give',pages:[
+    {trigger:'ActionButton',conditions:[],commands:[{type:'AddItem',itemId:'key',amount:1}]}
+  ]}]}
+  events.save(p,data)
+  assert.equal(events.load(p).events[0].pages[0].commands[0].itemId,'key')
+  db.items.shift()
+  fs.writeFileSync(path.join(path.dirname(p),'game/database.json'),JSON.stringify(db))
+  assert.throws(()=>events.beforePlay(p),/itemId key/)
+})

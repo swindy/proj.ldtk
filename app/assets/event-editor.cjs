@@ -42,7 +42,7 @@ function village(m,rows){
   }
 }
 function open(doc,p){
-  const m=model(p),rows=api.entities(p)
+  const m=model(p),rows=api.entities(p),db=api.database(p)
   const dialog=doc.createElement('dialog')
   doc.body.append(dialog)
   dialog.id='rpgEvents'
@@ -88,6 +88,20 @@ function open(doc,p){
       else if(t==='commands')list(field,obj[k],api.spec.commands)
       else if(t==='bool')simple(field,['true','false'],String(obj[k]),v=>change(k,v==='true'))
       else if(t==='direction')simple(field,['up','down','left','right'],obj[k],v=>change(k,v))
+      else if(api.tables[k]){
+        const query=node(field,'input')
+        query.placeholder='搜索名称或 ID'
+        const pick=node(field,'select')
+        function refresh(){
+          pick.replaceChildren()
+          node(pick,'option','请选择').value=''
+          for(const row of api.search(db,k,query.value))node(pick,'option',row.name+' · '+row.id).value=row.id
+          pick.value=obj[k]
+        }
+        query.oninput=refresh
+        pick.onchange=()=>change(k,pick.value)
+        refresh()
+      }
       else if(k==='entityIid')select(field,rows.filter(e=>e.__identifier==='SpawnPoint').map(e=>[e.iid,e.level+' '+e.__grid]),obj[k],v=>{
         change(k,v);change('levelIid',rows.find(e=>e.iid===v).levelIid)
       })
