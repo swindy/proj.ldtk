@@ -189,4 +189,4 @@ function open(doc,p){
   render()
   dialog.showModal()
 }
-module.exports={model,open}
+module.exports={model,open,village}
