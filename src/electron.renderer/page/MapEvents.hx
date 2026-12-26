@@ -54,7 +54,7 @@ class MapEvents {
 			var atlas = editor.project.defs.getTilesetDef(null,"Actors");
 			var images:Dynamic = null;
 			if( atlas!=null && atlas.tileGridSize==SIZE && atlas.isAtlasLoaded() ) {
-				try images = js.Syntax.code("require('./map-events.cjs').previews({0})",editor.project.filePath.full)
+				try images = rpg.MapEvents.previews(editor.project.filePath.full)
 				catch(_) {} // An unreadable sidecar is reported on edit. Keep placement markers visible.
 			}
 			for(li in editor.curLevel.layerInstances)
@@ -114,9 +114,8 @@ class MapEvents {
 					target = e;
 			}
 			var atlas = project.defs.getTilesetDef(null,"Actors");
-			var service:Dynamic = js.Syntax.code("require('./map-events.cjs')");
 			opened = true;
-			service.open(js.Browser.document,{
+			rpg.MapEvents.open(js.Browser.document,{
 				path:project.filePath.full, projectIid:project.iid, settingsDir:Settings.getDir(),
 				level:level.identifier, levelIid:level.iid, x:cx, y:cy, rows:rows,
 				iid:target==null ? project.generateUniqueId_UUID() : target.iid,

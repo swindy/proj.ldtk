@@ -1,8 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
-const {session}=require('../../app/assets/map-events.cjs')
-const api=require('../../app/assets/events.cjs')
+const {MapEvents:{session,previews},Events:api,hasDraft}=require('./rpg-haxe.cjs')
 
 function setup(rows=[]){
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'map-events-'))
@@ -22,7 +21,7 @@ test('placement is staged, failed project save can be retried and apply is idemp
   assert.ok(!fs.existsSync(path.join(o.settingsDir,'game')))
   await assert.rejects(model.save(model.event),/disk full/)
   assert.deepEqual(fs.readdirSync(path.join(o.settingsDir,'game')),[])
-  assert.ok(!api.drafts.has(o.path))
+  assert.ok(!hasDraft(o.path))
   await model.save(model.event)
   const event={...model.event,name:'test'}
   await model.save(event)
@@ -57,4 +56,37 @@ test('invalid page and stale external edits do not change the project',async()=>
   ])await assert.rejects(model.save({...model.event,pages:[{...model.event.pages[0],...extra}]}),/pages/)
   api.save(o.path,{version:1,events:[model.event],bindings:{}})
   await assert.rejects(model.save(model.event),/已更新/)
+})
+
+test('a graphic on a subsequent event page supplies the mirrored map preview',()=>{
+  const o=setup([{iid:'first',__identifier:'MapEvent'}])
+  const page={trigger:'ActionButton',conditions:[],commands:[]}
+  const event={version:1,id:'town',pages:[page,{...page,graphic:{characterId:17,direction:'left'}}]}
+  api.save(o.path,{version:1,events:[event],bindings:{first:'town'}})
+  assert.deepEqual(previews(o.path).first,{tile:17*6+4,flip:true})
+})
+
+test('failed final event-file replacement retains the staged IID and retries as an update',async t=>{
+  const o=setup(), calls=[]
+  t.after(()=>fs.rmSync(o.settingsDir,{recursive:true,force:true}))
+  o.persist=async(iid,action)=>{
+    calls.push(action)
+    const layer={entityInstances:[{iid,__identifier:'MapEvent'}]}
+    fs.writeFileSync(o.path,JSON.stringify({levels:[{layerInstances:[layer]}]}))
+  }
+  const model=session(o)
+  const rename=fs.renameSync
+  const failure=t.mock.method(fs,'renameSync',(source,target)=>{
+    if(target===api.file(o.path)) throw Error('events.json locked')
+    return rename(source,target)
+  })
+  await assert.rejects(model.save(model.event),/locked/)
+  failure.mock.restore()
+  assert.equal(hasDraft(o.path),true)
+  assert.deepEqual(fs.readdirSync(path.dirname(api.file(o.path))),[])
+  await model.save(model.event)
+  assert.deepEqual(calls,['create','update'])
+  assert.equal(hasDraft(o.path),false)
+  assert.deepEqual(api.load(o.path).bindings,{first:model.event.id})
+  api.beforePlay(o.path)
 })

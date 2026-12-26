@@ -232,7 +232,7 @@ class Editor extends Page {
 						return;
 					}
 					try {
-						js.Syntax.code("require('./events.cjs').beforePlay({0})",path);
+						rpg.Events.beforePlay(path);
 					} catch(error:Dynamic) {
 						N.error(L.untranslated(StringTools.htmlEscape(Std.string(error))));
 						finish({status:"failed",message:Std.string(error)});
@@ -253,6 +253,14 @@ class Editor extends Page {
 		});
 	}
 
+	public function eventAtlasUrl():Null<String> {
+		var atlas = project.defs.getTilesetDef(null,"Actors");
+		return rpg.EventUi.url(rpg.MapEvents.findAtlas({
+			path:project.filePath.full, projectIid:project.iid, settingsDir:Settings.getDir(),
+			atlasPath:atlas==null ? null : atlas.relPath
+		}));
+	}
+
 	function initUI() {
 		#if debug
 		js.Syntax.code("window.ldtkPlaytestView={0}", () -> ({
@@ -264,7 +272,7 @@ class Editor extends Page {
 		jMainPanel.find(".rpgEvents").click(_ -> {
 			saveForPlaytest(result -> switch result {
 				case Saved(path):
-					try js.Syntax.code("require('./event-editor.cjs').open(document,{0})",path)
+					try rpg.EventLibrary.open(js.Browser.document,path,eventAtlasUrl())
 					catch(e:Dynamic) N.error(L.untranslated(StringTools.htmlEscape(Std.string(e))));
 				case _:
 			});

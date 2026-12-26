@@ -1,7 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
-const events=require('../../app/assets/events.cjs')
+const {Events:events,EventLibrary}=require('./rpg-haxe.cjs')
 const runtime=process.env.TUN_GAME || 'D:/workspace-unity/proj.tun/Game'
 const protocol=name=>JSON.parse(fs.readFileSync(path.join(runtime,'protocol',name+'.json')))
 function fixture(){
@@ -28,7 +28,7 @@ test('event save, reopen and failed save gate',{skip:!fs.existsSync(path.join(ru
 })
 
 test('event page copy, order, undo and reopen',()=>{
-  const {model}=require('../../app/assets/event-editor.cjs')
+  const {model}=EventLibrary
   const p=fixture(),m=model(p),e=m.add()
   e.pages.push({trigger:'PlayerTouch',commands:[],conditions:[]})
   const other=m.add(e)
@@ -55,4 +55,27 @@ test('database search, persisted ID and deleted item detection',()=>{
   db.items.shift()
   fs.writeFileSync(path.join(path.dirname(p),'game/database.json'),JSON.stringify(db))
   assert.throws(()=>events.beforePlay(p),/itemId key/)
+})
+
+test('strict protocol versions and transfer targets in external world levels',t=>{
+  const p=fixture(), dir=path.dirname(p)
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const level={identifier:'Cave',iid:'level',externalRelPath:'cave.ldtkl'}
+  fs.writeFileSync(p,JSON.stringify({levels:[],worlds:[{levels:[level]}]}))
+  fs.writeFileSync(path.join(dir,level.externalRelPath),JSON.stringify({layerInstances:[
+    {entityInstances:[{iid:'spawn',__identifier:'SpawnPoint'},{iid:'npc',__identifier:'NPC'}]}
+  ]}))
+  const target={type:'Transfer',levelIid:'level',entityIid:'spawn'}
+  const page={trigger:'ActionButton',conditions:[],commands:[target]}
+  const event={id:'portal',version:1,pages:[page]}
+  const data={version:1,events:[event],bindings:{npc:'portal'}}
+  events.save(p,data)
+  events.beforePlay(p)
+  assert.throws(()=>events.validate(p,{...data,version:'1'}),/version/)
+  assert.throws(()=>events.validate(p,{...data,events:[{...event,version:true}]}),/version/)
+  target.levelIid='other'
+  assert.throws(()=>events.validate(p,data),/entityIid/)
+  target.levelIid='level'
+  target.entityIid='npc'
+  assert.throws(()=>events.validate(p,data),/entityIid/)
 })

@@ -1,6 +1,7 @@
 -cp src/externs
 -cp src/electron.common
 -cp src/electron.renderer
+-cp src/rpg-editor
 
 -lib heaps
 -lib castle

@@ -1,0 +1,598 @@
+package rpg;
+
+import haxe.Json;
+import js.html.ButtonElement;
+import js.html.DialogElement;
+import js.html.Document;
+import js.html.Element;
+import js.html.InputElement;
+import js.html.KeyboardEvent;
+import js.html.SelectElement;
+import js.lib.Promise;
+
+private typedef Movement = {
+	var type:String;
+	var speed:Int;
+	var frequency:Int;
+	var route:Array<String>;
+}
+
+private typedef EventPage = {
+	var trigger:String;
+	var conditions:Array<Dynamic>;
+	var commands:Array<Dynamic>;
+	@:optional var graphic:{characterId:Int, direction:String};
+	@:optional var movement:Movement;
+	@:optional var priority:String;
+}
+
+private typedef EventDraft = {
+	var id:String;
+	var name:String;
+	var note:String;
+	var pages:Array<EventPage>;
+}
+
+private typedef Snapshot = { event:EventDraft, pageIndex:Int };
+private typedef Choices = Array<Array<String>>;
+
+/** One draft per window. Only the page clipboard is shared between events. */
+class MapEventDialog {
+	static final directions:Choices = [["down","下"], ["left","左"], ["right","右"], ["up","上"]];
+	static final arrows = ["up"=>"↑", "down"=>"↓", "left"=>"←", "right"=>"→"];
+	static final triggers:Choices = [
+		["ActionButton","确定键"], ["PlayerTouch","玩家接触"], ["EventTouch","事件接触"],
+		["Autorun","自动执行"], ["Parallel","并行处理"]
+	];
+	static final movements:Choices = [["fixed","固定"], ["random","随机"], ["approach","接近玩家"], ["custom","自定义路线"]];
+	static final priorities:Choices = [["below","在人物下方"], ["same","与人物同层"], ["above","在人物上方"]];
+	static final speeds:Choices = [["1","1 · 最慢"], ["2","2 · 慢"], ["3","3 · 较慢"], ["4","4 · 标准"], ["5","5 · 快"], ["6","6 · 最快"]];
+	static final frequencies:Choices = [["1","1 · 最低"], ["2","2 · 低"], ["3","3 · 标准"], ["4","4 · 高"], ["5","5 · 最高"]];
+	static final flags:Choices = [["walkAnime","步行动画"], ["stepAnime","踏步动画"], ["directionFix","固定朝向"], ["through","穿透"]];
+	static var clipboard:Null<EventPage>;
+
+	final doc:Document;
+	final options:Dynamic;
+	final dialog:DialogElement;
+	final history:Array<Snapshot> = [];
+	final redo:Array<Snapshot> = [];
+	var event:EventDraft;
+	var pageIndex = 0;
+	var exists:Bool;
+	var busy = false;
+	var grouping:Null<Element>;
+	var status:Element;
+	var undoButton:ButtonElement;
+	var redoButton:ButtonElement;
+
+	public static function open(doc:Document, options:Dynamic):Dynamic {
+		return new MapEventDialog(doc, options).dialog;
+	}
+
+	function new(doc:Document, options:Dynamic) {
+		this.doc = doc;
+		this.options = options;
+		event = copy(options.event);
+		exists = options.existing == true;
+		dialog = cast node(doc.body,"dialog");
+		dialog.id = "mapEventDialog";
+		EventUi.attach(dialog);
+		dialog.setAttribute("aria-labelledby","mapEventTitle");
+		EventUi.isolate(dialog);
+		dialog.onkeydown = onKeyDown;
+		dialog.addEventListener("cancel", e -> { if (busy) e.preventDefault(); });
+		dialog.onclose = () -> {
+			dialog.remove();
+			if (options.onClose != null) options.onClose();
+		};
+		render();
+		dialog.showModal();
+		final name:InputElement = cast dialog.querySelector("input[name=name]");
+		name.focus();
+		name.select();
+	}
+
+	static inline function copy<T>(value:T):T return EventUi.clone(value);
+	static function blank():EventPage return {trigger:"ActionButton", conditions:[], commands:[]};
+
+	inline function node(parent:Element,tag:String,?cls:String,?text:String):Element
+		return EventUi.node(parent,tag,cls,text);
+
+	function button(parent:Element, action:String, text:String, fn:Void->Void, disabled=false):ButtonElement {
+		final color = switch action {
+			case "ok", "save-route": "confirm";
+			case "new-page", "apply": "blue";
+			case "delete", "confirm-delete", "delete-page": "red";
+			case "move-page-left", "move-page-right": "dark";
+			default: "gray";
+		}
+		final icon = switch action {
+			case "new-page": "add";
+			case "copy-page": "copy";
+			case "paste-page": "paste";
+			case "delete-page", "delete": "delete";
+			case "clear-page": "clear";
+			case "ok": "save";
+			default: null;
+		}
+		final b:ButtonElement = cast node(parent,"button",color,text);
+		if (icon != null) EventUi.icon(b,icon);
+		b.type = "button";
+		b.dataset.action = action;
+		b.disabled = disabled;
+		b.onclick = fn;
+		return b;
+	}
+
+	function select(parent:Element, name:String, choices:Choices, value:Dynamic, fn:String->Void, disabled=false):SelectElement {
+		final el:SelectElement = cast node(parent,"select");
+		el.name = name;
+		final selected = Std.string(value);
+		var found = false;
+		for (entry in choices) {
+			node(el,"option",null,entry[1]).setAttribute("value",entry[0]);
+			if (entry[0] == selected) found = true;
+		}
+		// Preserve unresolved references until the user deliberately replaces them.
+		if (value != null && !found) node(el,"option",null,selected).setAttribute("value",selected);
+		el.value = selected;
+		el.disabled = disabled;
+		el.onchange = () -> fn(el.value);
+		return el;
+	}
+
+	function checkbox(parent:Element, name:String, label:String, checked:Bool, fn:Bool->Void):InputElement {
+		final l = node(parent,"label","me-check");
+		final box:InputElement = cast node(l,"input");
+		box.name = name;
+		box.type = "checkbox";
+		box.checked = checked;
+		box.onchange = () -> fn(box.checked);
+		node(l,"span",null,label);
+		return box;
+	}
+
+	function input(parent:Element, name:String, value:Dynamic, fn:Dynamic->Void, type="text", disabled=false):InputElement {
+		final el:InputElement = cast node(parent,"input");
+		el.type = type;
+		el.name = name;
+		el.value = value == null ? "" : Std.string(value);
+		el.disabled = disabled;
+		el.oninput = () -> change(() -> {
+			if (type == "number") fn(el.valueAsNumber); else fn(el.value);
+		},false,el);
+		el.onblur = () -> { grouping = null; };
+		return el;
+	}
+
+	function onKeyDown(e:KeyboardEvent) {
+		if (busy || e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
+		final key = e.key.toLowerCase();
+		switch key {
+			case "s":
+				e.preventDefault();
+				commit("ok");
+			case "z", "y":
+				e.preventDefault();
+				if (key == "y" || e.shiftKey) restore(redo,history); else restore(history,redo);
+			default:
+		}
+	}
+
+	function snapshot():Snapshot return {event:copy(event), pageIndex:pageIndex};
+
+	function notify(message="", error=false) {
+		status.textContent = message;
+		status.title = message;
+		status.classList.toggle("me-error",error);
+		undoButton.disabled = history.length == 0;
+		redoButton.disabled = redo.length == 0;
+	}
+
+	// Coalesce keystrokes in the same input into one undo step until it loses focus.
+	function change(fn:Void->Void, refresh=true, ?group:Element) {
+		if (busy) return;
+		if (group == null || group != grouping) {
+			history.push(snapshot());
+			if (history.length > 100) history.shift();
+		}
+		redo.resize(0);
+		grouping = group;
+		fn();
+		if (refresh) render(); else notify();
+	}
+
+	function restore(from:Array<Snapshot>, to:Array<Snapshot>) {
+		if (busy || from.length == 0) return;
+		to.push(snapshot());
+		final previous = from.pop();
+		event = previous.event;
+		pageIndex = previous.pageIndex;
+		render();
+	}
+
+	/** Focus the first invalid field even if its page is not selected. */
+	function validatePages():Bool {
+		for (index => page in event.pages) {
+			final missing = Lambda.find(page.conditions,c -> ["Switch","Variable","VariableAtLeast"].contains(c.type)
+				&& (c.key == null || StringTools.trim(c.key) == ""));
+			final routeMissing = page.movement?.type == "custom" && (page.movement.route?.length ?? 0) == 0;
+			if (missing == null && !routeMissing) continue;
+			pageIndex = index;
+			render();
+			final reason = missing == null ? "请设置自定义移动路线" : "请填写"+(missing.type == "Switch" ? "开关" : "变量")+"名称";
+			notify("第 "+(index+1)+" 页 · "+reason,true);
+			if (missing == null) dialog.querySelector("[data-action=route]")?.focus();
+			else {
+				final fields = dialog.querySelectorAll(".me-condition input[type=text]:enabled");
+				for (i in 0...fields.length) {
+					final field:InputElement = cast fields.item(i);
+					if (StringTools.trim(field.value) == "") {
+						field.focus();
+						break;
+					}
+				}
+			}
+			return false;
+		}
+		return true;
+	}
+
+	function commit(action:String) {
+		if (busy || (action != "delete" && !validatePages())) return;
+		busy = true;
+		dialog.setAttribute("inert","");
+		notify(action == "delete" ? "正在删除…" : "正在保存…");
+		Promise.resolve(null).then(_ -> {
+			return action == "delete" ? options.remove() : options.save(copy(event));
+		}).then(_ -> {
+			if (action == "apply") {
+				exists = true;
+				render();
+				notify("更改已应用");
+			}
+			else dialog.close(action);
+			return null;
+		}).catchError((error:Dynamic) -> {
+			notify(error?.message ?? Std.string(error),true);
+			return null;
+		}).finally(() -> {
+			busy = false;
+			dialog.removeAttribute("inert");
+			if (dialog.open) dialog.focus();
+		});
+	}
+
+	function popover(title:String):DialogElement {
+		final pop:DialogElement = cast node(dialog,"dialog","me-form me-popup event-window");
+		EventUi.isolate(pop);
+		final bar = node(pop,"div","me-bar");
+		node(bar,"strong",null,title);
+		button(bar,"close-popup","×",() -> pop.close()).title = "关闭";
+		pop.onclose = () -> pop.remove();
+		pop.showModal();
+		return pop;
+	}
+
+	function remove() {
+		final pop = popover("删除事件");
+		node(pop,"p",null,options.legacy == true
+			? "解除「"+event.name+"」的事件绑定？原实体将保留。"
+			: "删除地图上的「"+event.name+"」及其事件绑定？此操作无法撤销。");
+		final actions = node(pop,"div","me-actions");
+		button(actions,"cancel-delete","取消",() -> pop.close());
+		button(actions,"confirm-delete","删除事件",() -> {
+			pop.close();
+			commit("delete");
+		});
+	}
+
+	function graphic(parent:Element, characterId:Int, direction:String, scale:Int) {
+		final sprite = node(parent,"span","me-sprite");
+		final offset = switch direction {
+			case "up": 2;
+			case "left", "right": 4;
+			default: 0;
+		}
+		final x = (characterId%16*96 + offset*16) * scale;
+		final y = Std.int(characterId/16)*16*scale;
+		sprite.style.width = sprite.style.height = 16*scale+"px";
+		sprite.style.backgroundImage = "url("+Json.stringify(options.atlas)+")";
+		sprite.style.backgroundSize = 1536*scale+"px "+240*scale+"px";
+		sprite.style.backgroundPosition = '-${x}px -${y}px';
+		if (direction == "left") sprite.style.transform = "scaleX(-1)";
+	}
+
+	function pickGraphic(page:EventPage) {
+		final pop = popover("选择图像");
+		final dir = page.graphic?.direction ?? "down";
+		final strip = node(pop,"div","me-graphic-tools");
+		final hasAtlas = options.atlas != null && options.atlas != "";
+		final cells:Array<ButtonElement> = [];
+		var orientation:SelectElement = null;
+
+		function choose(id:Null<Int>) {
+			pop.close();
+			change(() -> page.graphic = id == null ? null : {characterId:id,direction:orientation.value});
+		}
+
+		button(strip,"graphic-none","无图像",() -> choose(null));
+		final label = node(strip,"label",null,"朝向");
+		orientation = select(label,"graphicDirection",directions,dir,value -> {
+			for (i => b in cells) {
+				b.textContent = "";
+				graphic(b,i,value,2);
+			}
+		},!hasAtlas);
+		final hint = node(strip,"span");
+		if (!hasAtlas) hint.textContent = "未配置 Actors 图集，将使用默认精灵。";
+		final grid = node(pop,"div","me-characters");
+		for (i in 0...(hasAtlas ? 240 : 1)) {
+			final b = button(grid,"choose-graphic","",() -> choose(i));
+			cells.push(b);
+			b.dataset.character = Std.string(i);
+			b.title = '角色 #$i';
+			b.setAttribute("aria-label",b.title);
+			b.setAttribute("aria-pressed",Std.string(page.graphic?.characterId == i));
+			if (hasAtlas) {
+				graphic(b,i,dir,2);
+				b.onmouseenter = b.onfocus = () -> { hint.textContent = b.title; };
+			}
+			else b.textContent = "默认精灵";
+		}
+		final selected:Dynamic = grid.querySelector("[aria-pressed=true]");
+		selected?.scrollIntoView({block:"center"});
+	}
+
+	function route(movement:Movement, save:Array<String>->Void) {
+		final pop = popover("移动路线");
+		final steps = movement.route?.copy() ?? [];
+		final sequence = node(pop,"div","me-sequence");
+		var clear:ButtonElement = null;
+		var done:ButtonElement = null;
+
+		function redraw() {
+			sequence.textContent = "";
+			if (steps.length == 0) node(sequence,"span",null,"依次选择方向，点击已添加的步骤可移除。");
+			for (i => dir in steps) {
+				button(sequence,"remove-step",arrows[dir],() -> {
+					steps.splice(i,1);
+					redraw();
+				}).title = "移除第 "+(i+1)+" 步";
+			}
+			done.disabled = clear.disabled = steps.length == 0;
+		}
+
+		final row = node(pop,"div","me-actions");
+		for (entry in directions) {
+			final dir = entry[0];
+			button(row,"add-"+dir,arrows[dir]+" "+entry[1],() -> {
+				steps.push(dir);
+				redraw();
+			});
+		}
+		clear = button(row,"clear-route","清空",() -> {
+			steps.resize(0);
+			redraw();
+		});
+		done = button(row,"save-route","确定",() -> {
+			pop.close();
+			save(steps);
+		});
+		redraw();
+	}
+
+	function conditions(panel:Element, page:EventPage) {
+		final slots = [
+			{type:"Switch",label:"开关",min:2}, {type:"VariableAtLeast",label:"变量",min:1},
+			{type:"SelfSwitch",label:"独立开关",min:1}, {type:"Item",label:"物品",min:1}, {type:"Actor",label:"角色",min:1}
+		];
+		final db = options.db;
+		for (slot in slots) {
+			final type = slot.type;
+			final active = page.conditions.filter(c -> c.type == type || (type == "VariableAtLeast" && c.type == "Variable"));
+			for (i in 0...Std.int(Math.max(slot.min,active.length))) {
+				final off = active[i] == null;
+				final c:Dynamic = if (!off) active[i] else switch type {
+					case "Switch": {type:type,key:"",value:true};
+					case "SelfSwitch": {type:type,key:"A",value:true};
+					case "VariableAtLeast": {type:type,key:"",value:1};
+					case "Item": {type:type,itemId:db.items[0]?.id,amount:1};
+					default: {type:type,actorId:db.actors[0]?.id};
+				}
+				final row = node(panel,"div","me-condition");
+				final name = type+"-"+i;
+				final toggle = checkbox(row,"enabled-"+name,slot.label,!off,_ -> change(() -> {
+					if (off) page.conditions.push(c); else page.conditions.remove(c);
+				}));
+				toggle.dataset.condition = type;
+
+				function number(key:String) {
+					final n = input(row,name+"-"+key,Reflect.field(c,key),v -> Reflect.setField(c,key,v),"number",off);
+					n.className = "me-number";
+					n.setAttribute("aria-label",slot.label+"数值");
+					if (key == "amount") n.min = "1";
+				}
+
+				if (type == "Item" || type == "Actor") {
+					final item = type == "Item";
+					final records:Array<Dynamic> = item ? db.items : db.actors;
+					final entries:Choices = [for (r in records) [r.id,r.name+" · "+r.id]];
+					final key = item ? "itemId" : "actorId";
+					select(row,name+"-"+key,entries,Reflect.field(c,key),v -> change(() -> Reflect.setField(c,key,v),false),off)
+						.setAttribute("aria-label",slot.label);
+					if (item) {
+						node(row,"span",null,"≥");
+						number("amount");
+					}
+				}
+				else {
+					if (type == "SelfSwitch")
+						select(row,name+"-key",[for (k in ["A","B","C","D"]) [k,k]],c.key,v -> change(() -> c.key=v,false),off);
+					else {
+						final key = input(row,name+"-key",c.key,v -> c.key=v,"text",off);
+						key.placeholder = off ? "" : slot.label+"名称";
+						key.setAttribute("aria-label",slot.label+"名称");
+					}
+					if (type == "VariableAtLeast") {
+						select(row,name+"-type",[["VariableAtLeast","≥"],["Variable","="]],c.type,
+							v -> change(() -> c.type=v,false),off).className = "me-comparison";
+						number("value");
+					}
+					else {
+						select(row,name+"-value",[["true","开启"],["false","关闭"]],c.value,
+							v -> change(() -> c.value=(v=="true"),false),off).className = "me-state";
+					}
+				}
+			}
+		}
+	}
+
+	function details(parent:Element, page:EventPage) {
+		function panel(title:String, cls:String) {
+			final section = node(parent,"section","me-panel "+cls);
+			node(section,"div","me-section-title",title);
+			return section;
+		}
+		final tests = panel("出现条件","me-conditions");
+		tests.title = "全部条件满足时出现。多个事件页同时满足时，优先执行编号最大的页。";
+		conditions(tests,page);
+		final box = panel("图像","me-graphic");
+		final view = button(box,"graphic","",() -> pickGraphic(page));
+		view.title = "选择事件图像";
+		final img = page.graphic;
+		if (img != null && options.atlas != null) {
+			graphic(view,img.characterId,img.direction,4);
+			view.title = "角色 #"+img.characterId+" · 点击更换";
+		}
+		else node(view,"span","me-empty",img != null ? "默认精灵" : "＋ 选择");
+		if (img != null) select(box,"direction",directions,img.direction,v -> change(() -> img.direction=v)).title = "初始朝向";
+
+		final movement:Movement = {type:"fixed",speed:3,frequency:3,route:[]};
+		if (page.movement != null)
+			for (k in Reflect.fields(page.movement)) Reflect.setField(movement,k,Reflect.field(page.movement,k));
+		function set(k:String,v:Dynamic) change(() -> {
+			Reflect.setField(movement,k,v);
+			page.movement = movement;
+		});
+		final moving = panel("自主移动","me-move");
+		function mode(label:String,k:String,values:Choices) {
+			final l = node(moving,"label","me-option",label);
+			select(l,k == "type" ? "movement" : k,values,Reflect.field(movement,k),v -> {
+				if (k == "type") set(k,v); else set(k,Std.parseInt(v));
+			},k != "type" && movement.type == "fixed");
+		}
+		mode("类型","type",movements);
+		final n = movement.route?.length ?? 0;
+		button(moving,"route",n > 0 ? '路线 · $n 步' : "设置路线…",() -> route(movement,steps -> set("route",steps)),movement.type != "custom");
+		mode("速度","speed",speeds);
+		mode("频率","frequency",frequencies);
+
+		final controls = panel("选项","me-flags");
+		for (pair in flags) {
+			final k = pair[0];
+			checkbox(controls,k,pair[1],Reflect.field(page,k) ?? (k == "walkAnime"),v -> change(() -> Reflect.setField(page,k,v),false));
+		}
+		select(panel("优先级","me-priority"),"priority",priorities,page.priority ?? "below",v -> change(() -> page.priority=v,false));
+		select(panel("触发条件","me-trigger"),"trigger",triggers,page.trigger,v -> change(() -> page.trigger=v,false));
+	}
+
+	function header(page:EventPage) {
+		final top = node(dialog,"div","me-bar me-form");
+		EventUi.icon(top,"entity");
+		node(top,"strong",null,"事件编辑器").id = "mapEventTitle";
+		final location = options.library == true ? "事件库 · "+event.id : options.level+"   ·   ("+options.x+", "+options.y+")";
+		node(top,"span","me-location",location);
+		undoButton = button(top,"undo","↶",() -> restore(history,redo));
+		undoButton.title = "撤销  Ctrl+Z";
+		redoButton = button(top,"redo","↷",() -> restore(redo,history));
+		redoButton.title = "重做  Ctrl+Y";
+		button(top,"close","×",() -> dialog.close("cancel")).title = "关闭";
+
+		final fields = node(dialog,"div","me-form me-header");
+		input(node(fields,"label",null,"名称"),"name",event.name,v -> event.name=v);
+		input(node(fields,"label",null,"备注"),"note",event.note,v -> event.note=v);
+		final pages = event.pages;
+		final tools = node(fields,"div","me-actions");
+		button(tools,"new-page","新建事件页",() -> change(() -> {
+			pageIndex = pages.length;
+			pages.push(blank());
+		}));
+		var paste:ButtonElement = null;
+		button(tools,"copy-page","复制事件页",() -> {
+			clipboard = copy(page);
+			paste.disabled = false;
+			notify("已复制第 "+(pageIndex+1)+" 页");
+		});
+		paste = button(tools,"paste-page","粘贴事件页",() -> change(() -> {
+			pages.insert(++pageIndex,copy(clipboard));
+		}),clipboard == null);
+		paste.title = "复制到当前页后方";
+		button(tools,"delete-page","删除事件页",() -> change(() -> {
+			pages.splice(pageIndex,1);
+			if (pageIndex >= pages.length) pageIndex = pages.length-1;
+		}),pages.length == 1);
+		button(tools,"clear-page","清空事件页",() -> change(() -> pages[pageIndex]=blank()));
+
+		final tabs = node(dialog,"div","me-form me-tabs");
+		tabs.setAttribute("role","tablist");
+		final bar = node(tabs,"div","me-tab-strip");
+		for (i => p in pages) {
+			final tab = button(bar,"page",Std.string(i+1),() -> {
+				pageIndex = i;
+				render();
+			});
+			tab.dataset.page = Std.string(i);
+			tab.setAttribute("role","tab");
+			tab.setAttribute("aria-selected",Std.string(i == pageIndex));
+			final trigger = Lambda.find(triggers,pair -> pair[0] == p.trigger);
+			tab.title = "第 "+(i+1)+" 页 · "+(trigger == null ? p.trigger : trigger[1]);
+		}
+		function shift(d:Int) change(() -> {
+			pages.splice(pageIndex,1);
+			pageIndex += d;
+			pages.insert(pageIndex,page);
+		});
+		node(tabs,"span","me-hint","同时满足条件时，优先使用编号较大的页");
+		button(tabs,"move-page-left","←",() -> shift(-1),pageIndex==0).title = "当前页左移";
+		button(tabs,"move-page-right","→",() -> shift(1),pageIndex==pages.length-1).title = "当前页右移";
+	}
+
+	function render() {
+		grouping = null;
+		final editingCommands = doc.activeElement?.closest(".me-right") != null;
+		final scroll = dialog.querySelector(".me-left")?.scrollTop ?? 0;
+		dialog.textContent = "";
+		final page = event.pages[pageIndex];
+		header(page);
+		final body = node(dialog,"div","me-body");
+		final left = node(body,"div","me-left me-form");
+		details(left,page);
+		final right = node(body,"section","me-right");
+		final title = node(right,"div","me-section-title");
+		node(title,"span",null,"执行内容");
+		final toolbar = node(title,"div","me-toolbar");
+		final content = node(right,"div","me-content");
+		final footer = node(dialog,"div","me-form me-footer");
+		if (exists && options.library != true)
+			button(footer,"delete",options.legacy == true ? "解除绑定" : "删除事件",remove);
+		status = node(footer,"div","me-status");
+		status.setAttribute("role","status");
+		button(footer,"ok","确定",() -> commit("ok")).title = "保存并关闭  Ctrl+S";
+		button(footer,"cancel","取消",() -> dialog.close("cancel"));
+		button(footer,"apply","应用",() -> commit("apply"));
+		notify();
+		MapCommandList.render(content,page.commands,{
+			db:options.db, rows:options.rows ?? [], events:options.events ?? [],
+			toolbar:toolbar, change:change, refresh:render
+		});
+		left.scrollTop = scroll;
+		final selected:Dynamic = dialog.querySelector(".me-tab-strip [aria-selected=true]");
+		selected.scrollIntoView({block:"nearest","inline":"nearest"});
+		// Keep keyboard shortcuts inside the dialog after a rebuild, including undo/redo.
+		if (dialog.open && !busy) {
+			final target:Dynamic = editingCommands ? content.querySelector("[tabindex]") : dialog;
+			target.focus({preventScroll:true});
+		}
+	}
+}
