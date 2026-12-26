@@ -59,6 +59,10 @@ class Editor extends Page {
 
 	public var needSaving = false;
 	public var worldMode(default,null) = false;
+	public var worldModeShowAll(default,null) = false;
+	/** True when world mode is active AND the canvas should display all levels (layout view). **/
+	public var worldLayoutMode(get,never) : Bool;
+		inline function get_worldLayoutMode() return worldMode && worldModeShowAll;
 	public var curWorldDepth = 0;
 
 	public var camera : display.Camera;
@@ -67,7 +71,7 @@ class Editor extends Page {
 	public var rulers : display.Rulers;
 	var bg : h2d.Bitmap;
 	public var cursor : ui.Cursor;
-	public var levelBrowser : ui.LevelBrowser;
+	public var levelBrowser : Null<ui.LevelBrowser>;
 	public var gifMode = false;
 	var zenModeRevealed = false;
 
@@ -121,8 +125,6 @@ class Editor extends Page {
 		updateCanvasSize();
 
 		settings.v.showDetails = true;
-
-		levelBrowser = new ui.LevelBrowser();
 
 		// Restore the last valid level of this project directly, without rendering an intermediate level.
 		var preferredLevel : Null<data.Level> = null;
@@ -584,9 +586,8 @@ class Editor extends Page {
 					selectLayerInstance( curLevel.layerInstances[idx] );
 
 			// Rename current level (F2)
-			case K.F2 if( !hasInputFocus() && !worldMode && curLevel!=null ):
-				if( levelBrowser!=null )
-					levelBrowser.renameLevel(curLevel);
+			case K.F2 if( !hasInputFocus() && curLevel!=null && levelBrowser!=null ):
+				levelBrowser.renameLevel(curLevel);
 
 			// Select layers (F1-F10)
 			case k if( k>=K.F1 && k<=K.F10 && !hasInputFocus() ):
@@ -802,7 +803,7 @@ class Editor extends Page {
 				onClose();
 
 			case C_ToggleWorldMode:
-				setWorldMode( !worldMode );
+				setWorldMode( !worldMode, false, false );
 
 			case C_ToggleSelectEmptySpaces:
 				setEmptySpaceSelection( !settings.v.emptySpaceSelection );
@@ -1744,8 +1745,8 @@ class Editor extends Page {
 		// Zooming out always stays in single-level edit mode: world view is only entered manually
 		// (World button, ~ shortcut, or temporary level spot picking).
 
-		// Auto level mode on zoom in
-		if( settings.v.autoWorldModeSwitch==ZoomInAndOut && worldMode && delta>0 ) {
+		// Auto level mode on zoom in (only when showing the full world layout on canvas)
+		if( settings.v.autoWorldModeSwitch==ZoomInAndOut && worldLayoutMode && delta>0 ) {
 			// Find closest level to cursor
 			var dh = new dn.DecisionHelper(curWorld.levels);
 			dh.keepOnly( l->l.worldDepth==curWorldDepth && l.isWorldOver(c.worldX, c.worldY, 500) );
@@ -1771,7 +1772,7 @@ class Editor extends Page {
 		if( w==null )
 			return;
 
-		if( worldMode )
+		if( worldLayoutMode )
 			setWorldMode(false);
 
 		curWorldIid = w.iid;
@@ -1830,13 +1831,13 @@ class Editor extends Page {
 		levelRender.clearTemp();
 
 		// Remember the current level view before leaving it (per project IID + level UID).
-		if( !worldMode && curLevel!=null )
+		if( !worldLayoutMode && curLevel!=null )
 			camera.saveLevelView(project, curLevel);
 
-		// Cross-world: switch the world context directly, without entering world view
+		// Cross-world: switch the world context directly, without entering world layout view
 		// or rendering an intermediate first level.
 		if( l._world!=curWorld ) {
-			if( worldMode )
+			if( worldLayoutMode )
 				setWorldMode(false);
 			curWorldIid = l._world.iid;
 			invalidateCachedLevelErrors();
@@ -1849,7 +1850,7 @@ class Editor extends Page {
 		curLevelId = l.uid;
 		var restoredView = false;
 		if( fitView ) {
-			if( worldMode )
+			if( worldLayoutMode )
 				setWorldMode(false);
 			restoredView = camera.restoreLevelView(project, l);
 		}
@@ -2574,15 +2575,23 @@ class Editor extends Page {
 	}
 
 
-	public function setWorldMode(v:Bool, usedMouseWheel=false) {
-		if( worldMode==v )
+	public function setWorldMode(v:Bool, usedMouseWheel=false, showAllLevels=true) {
+		if( worldMode==v && worldModeShowAll==showAllLevels )
 			return;
+
+		if( worldMode==v && worldModeShowAll!=showAllLevels ) {
+			worldModeShowAll = showAllLevels;
+			camera.onWorldModeChange(worldMode, usedMouseWheel);
+			ge.emit( WorldMode(worldMode) );
+			return;
+		}
 
 		App.ME.requestCpu();
 		selectionTool.clear();
 		curWorld.reorganizeWorld();
 		curLevel.invalidateCachedError();
 		worldMode = v;
+		worldModeShowAll = v ? showAllLevels : false;
 		ge.emit( WorldMode(worldMode) );
 		if( worldMode ) {
 			jPage.addClass("worldMode");

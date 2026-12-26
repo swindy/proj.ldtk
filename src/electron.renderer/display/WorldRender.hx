@@ -151,7 +151,7 @@ class WorldRender extends dn.Process {
 			case WorldSelected(w):
 				cleanupAllWorldLevels();
 				invalidateCameraBasedRenders();
-				if( editor.worldMode )
+				if( editor.worldLayoutMode )
 					renderAll();
 
 			case ViewportChanged(zoomChanged):
@@ -166,7 +166,7 @@ class WorldRender extends dn.Process {
 				updateWorldTitle();
 				updateFieldsPos();
 				invalidateCameraBasedRenders();
-				if( editor.worldMode ) {
+				if( editor.worldLayoutMode ) {
 					for(l in curWorld.levels) {
 						if( zoomChanged ) {
 							var wl = getWorldLevel(l);
@@ -180,7 +180,7 @@ class WorldRender extends dn.Process {
 					updateLevelVisibility(editor.curLevel);
 
 			case WorldDepthSelected(worldDepth):
-				if( editor.worldMode ) {
+				if( editor.worldLayoutMode ) {
 					for(l in curWorld.levels)
 						updateLevelVisibility(l);
 					updateAllLevelIdentifiers(false);
@@ -198,7 +198,7 @@ class WorldRender extends dn.Process {
 				updateCurrentHighlight();
 				invalidateAllLevelIdentifiers();
 				refreshWorldLevelRect(l);
-				if( isFinal && editor.worldMode ) {
+				if( isFinal && editor.worldLayoutMode ) {
 					switch curWorld.worldLayout {
 						case Free, GridVania:
 						case LinearHorizontal, LinearVertical:
@@ -255,7 +255,7 @@ class WorldRender extends dn.Process {
 				updateCurrentHighlight();
 
 			case LevelSelected(l):
-				if( editor.worldMode ) {
+				if( editor.worldLayoutMode ) {
 					invalidateLevelRender(l);
 					invalidateLevelFields(l);
 					invalidateLevelIdentifier(l);
@@ -295,7 +295,7 @@ class WorldRender extends dn.Process {
 				renderWorldBounds();
 				updateWorldTitle();
 				updateCurrentHighlight();
-				if( editor.worldMode ) {
+				if( editor.worldLayoutMode ) {
 					applyWorldDepth(l);
 					sortWorldDepths();
 					refreshWorldLevelRect(l);
@@ -355,7 +355,7 @@ class WorldRender extends dn.Process {
 				updateAxesPos();
 				renderGrids();
 				updateCurrentHighlight();
-				if( editor.worldMode ) {
+				if( editor.worldLayoutMode ) {
 					for(l in curWorld.levels) {
 						var wl = getWorldLevel(l);
 						if( wl==null )
@@ -380,7 +380,7 @@ class WorldRender extends dn.Process {
 		return l!=null
 			&& curWorld!=null
 			&& l._world==curWorld
-			&& ( editor.worldMode || l==editor.curLevel );
+			&& ( editor.worldLayoutMode || l==editor.curLevel );
 	}
 
 	function cleanupInactiveWorldLevels(?keep:data.Level) {
@@ -412,7 +412,7 @@ class WorldRender extends dn.Process {
 
 
 	public inline function invalidateAll() {
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			for(l in editor.curWorld.levels) {
 				invalidateLevelFields(l);
 				invalidateLevelIdentifier(l);
@@ -431,7 +431,7 @@ class WorldRender extends dn.Process {
 
 	public function invalidateNearbyLevels(near:data.Level) {
 		// Neighbour previews are disabled in normal edit mode.
-		if( !editor.worldMode || near==null )
+		if( !editor.worldLayoutMode || near==null )
 			return;
 
 		for(other in curWorld.levels) {
@@ -448,7 +448,7 @@ class WorldRender extends dn.Process {
 	}
 
 	public inline function invalidateLevelRender(l:data.Level) {
-		if( !editor.worldMode )
+		if( !editor.worldLayoutMode )
 			return;
 		var wl = getWorldLevel(l);
 		if( wl!=null )
@@ -456,7 +456,7 @@ class WorldRender extends dn.Process {
 	}
 	public inline function invalidateAllLevelRenders() {
 		// World preview renders are only rebuilt in world mode.
-		if( !editor.worldMode )
+		if( !editor.worldLayoutMode )
 			return;
 		for(l in curWorld.levels)
 			invalidateLevelRender(l);
@@ -471,7 +471,7 @@ class WorldRender extends dn.Process {
 			wl.fieldsInvalidated = true;
 	}
 	public inline function invalidateAllLevelFields() {
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			for(l in curWorld.levels)
 				invalidateLevelFields(l);
 		}
@@ -487,7 +487,7 @@ class WorldRender extends dn.Process {
 			wl.identifierInvalidated = true;
 	}
 	public inline function invalidateAllLevelIdentifiers() {
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			for(l in curWorld.levels)
 				invalidateLevelIdentifier(l);
 		}
@@ -566,7 +566,7 @@ class WorldRender extends dn.Process {
 
 
 	function renderAll() {
-		App.LOG.render( editor.worldMode ? "Rendering all world..." : "Rendering current level world annotations..." );
+		App.LOG.render( editor.worldLayoutMode ? "Rendering all world..." : "Rendering current level world annotations..." );
 
 		cleanupAllWorldLevels();
 
@@ -575,7 +575,7 @@ class WorldRender extends dn.Process {
 		for(l in worldLayers)
 			l.removeChildren();
 
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			for(l in curWorld.levels)
 				getWorldLevel(l);
 
@@ -597,7 +597,7 @@ class WorldRender extends dn.Process {
 		renderWorldBg();
 		updateAxesPos();
 		renderGrids();
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			renderWorldBounds();
 			sortWorldDepths();
 		}
@@ -622,7 +622,7 @@ class WorldRender extends dn.Process {
 	}
 
 	function updateWorldTitle() {
-		title.visible = editor.worldMode && settings.v.showDetails && !editor.gifMode;
+		title.visible = editor.worldLayoutMode && settings.v.showDetails && !editor.gifMode;
 		if( title.visible ) {
 			var b = curWorld.getWorldBounds();
 			var w = b.right-b.left;
@@ -641,7 +641,7 @@ class WorldRender extends dn.Process {
 
 		var minZoom = 0.2;
 
-		if( !editor.worldMode ) {
+		if( !editor.worldLayoutMode ) {
 			var l = editor.curLevel;
 			if( l==null || !worldLevels.exists(l.uid) )
 				return;
@@ -704,7 +704,7 @@ class WorldRender extends dn.Process {
 	}
 
 	inline function updateAllLevelIdentifiers(refreshTexts:Bool) {
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			for( l in editor.curWorld.levels )
 				if( worldLevels.exists(l.uid) )
 					updateLevelIdentifier(l, refreshTexts);
@@ -717,7 +717,7 @@ class WorldRender extends dn.Process {
 	}
 
 	function renderGrids() {
-		if( !editor.worldMode ) {
+		if( !editor.worldLayoutMode ) {
 			smallGrid.visible = largeGrid.visible = false;
 			return;
 		}
@@ -770,7 +770,7 @@ class WorldRender extends dn.Process {
 	}
 
 	inline function updateAxesPos() {
-		if( !editor.worldMode || !settings.v.showDetails || editor.gifMode ) {
+		if( !editor.worldLayoutMode || !settings.v.showDetails || editor.gifMode ) {
 			axeH.visible = axeV.visible = false;
 		}
 		else {
@@ -797,7 +797,7 @@ class WorldRender extends dn.Process {
 
 
 	function renderWorldBounds() {
-		if( !editor.worldMode ) {
+		if( !editor.worldLayoutMode ) {
 			worldBounds.clear();
 			return;
 		}
@@ -817,7 +817,7 @@ class WorldRender extends dn.Process {
 
 	function updateCurrentHighlight() {
 		final l = editor.curLevel;
-		currentHighlight.visible = editor.worldMode && l.worldDepth==editor.curWorldDepth;
+		currentHighlight.visible = editor.worldLayoutMode && l.worldDepth==editor.curWorldDepth;
 		if( !currentHighlight.visible )
 			return;
 
@@ -841,7 +841,7 @@ class WorldRender extends dn.Process {
 		if( wl==null )
 			return;
 
-		if( !editor.worldMode ) {
+		if( !editor.worldLayoutMode ) {
 			// Normal edit mode: LevelRender draws the current level.
 			// WorldRender only keeps the current level annotation (name & custom fields).
 			wl.bgWrapper.visible = false;
@@ -884,7 +884,7 @@ class WorldRender extends dn.Process {
 	}
 
 	public function updateLayout() {
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			// Level layout
 			for( l in editor.curWorld.levels ) {
 				if( !worldLevels.exists(l.uid) )
@@ -1006,7 +1006,7 @@ class WorldRender extends dn.Process {
 		if( l==null )
 			throw "Unknown level";
 
-		if( !editor.worldMode )
+		if( !editor.worldLayoutMode )
 			return;
 
 		App.LOG.render('Rendering world level $l...');
@@ -1038,7 +1038,7 @@ class WorldRender extends dn.Process {
 		}
 
 		// Edge tiles render
-		if( settings.v.nearbyTilesRenderingDist>0 && !editor.worldMode && l.touches(editor.curLevel) ) {
+		if( settings.v.nearbyTilesRenderingDist>0 && !editor.worldLayoutMode && l.touches(editor.curLevel) ) {
 			var edgeDistPx = settings.getNearbyTilesRenderingDistPx();
 			l.iterateLayerInstancesBottomToTop( (li)->{
 				switch li.def.type {
@@ -1181,7 +1181,7 @@ class WorldRender extends dn.Process {
 
 
 	function updateEdgeLayersOpacity() {
-		if( !editor.worldMode )
+		if( !editor.worldLayoutMode )
 			return;
 
 		// Update edge layers opacity based on active one
@@ -1263,7 +1263,7 @@ class WorldRender extends dn.Process {
 		if( !wl.identifier.visible )
 			return;
 
-		wl.identifier.alpha = l!=editor.curLevel || editor.worldMode ? getAlphaFromZoom( camera.getMinZoom()*0.8 ) : 1;
+		wl.identifier.alpha = l!=editor.curLevel || editor.worldLayoutMode ? getAlphaFromZoom( camera.getMinZoom()*0.8 ) : 1;
 
 		// Scaling
 		switch curWorld.worldLayout {
@@ -1277,7 +1277,7 @@ class WorldRender extends dn.Process {
 		// Position
 		wl.identifier.smooth = false;
 		wl.identifier.rotation = 0;
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			// Near level in world mode
 			switch curWorld.worldLayout {
 				case Free, GridVania:
@@ -1310,7 +1310,7 @@ class WorldRender extends dn.Process {
 		super.postUpdate();
 
 		// Fade bg
-		var ta = ( editor.worldMode ? 0.3 : 0 );
+		var ta = ( editor.worldLayoutMode ? 0.3 : 0 );
 		if( worldBg.wrapper.alpha!=ta ) {
 			worldBg.wrapper.alpha += ( ta - worldBg.wrapper.alpha ) * 0.1;
 			if( M.fabs(worldBg.wrapper.alpha-ta) <= 0.03 )
@@ -1318,7 +1318,7 @@ class WorldRender extends dn.Process {
 		}
 
 		worldBg.wrapper.visible = worldBg.wrapper.alpha>=0.02;
-		worldBounds.visible = editor.worldMode && editor.curWorld.levels.length>1;
+		worldBounds.visible = editor.worldLayoutMode && editor.curWorld.levels.length>1;
 
 
 		// Level invalidations
@@ -1336,7 +1336,7 @@ class WorldRender extends dn.Process {
 			var limitOthers = 5;
 			var limitBounds = 150;
 			if( !waitingTileset ) {
-				if( editor.worldMode ) {
+				if( editor.worldLayoutMode ) {
 					for( wl in worldLevels ) {
 						if( wl.worldIid!=editor.curWorldIid )
 							continue;
@@ -1398,7 +1398,7 @@ class WorldRender extends dn.Process {
 
 
 		// Refresh elements which thickness is linked to camera zoom
-		if( editor.worldMode && invalidatedCameraBasedRenders && !cd.hasSetS("boundsRender",0.15) ) {
+		if( editor.worldLayoutMode && invalidatedCameraBasedRenders && !cd.hasSetS("boundsRender",0.15) ) {
 			invalidatedCameraBasedRenders = false;
 			renderGrids();
 			updateCurrentHighlight();

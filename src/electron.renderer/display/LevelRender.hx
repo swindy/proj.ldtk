@@ -78,8 +78,8 @@ class LevelRender extends dn.Process {
 				invalidateAll();
 
 			case WorldMode(active):
-				if( active ) {
-					// Remove hidden render
+				if( editor.worldLayoutMode ) {
+					// Remove hidden render (only when displaying all world levels on canvas)
 					flushAsyncTmpRender();
 					clearTemp();
 					for(l in layerRenders)
@@ -92,7 +92,7 @@ class LevelRender extends dn.Process {
 					root.visible = false;
 				}
 				else {
-					// Resume
+					// Keep single-level render active (normal edit mode and world browse mode)
 					root.visible = true;
 					clearTemp();
 					invalidateAll();
@@ -482,7 +482,7 @@ class LevelRender extends dn.Process {
 	}
 
 	inline function applyGridVisibility() {
-		grid.visible = settings.v.grid && settings.v.showDetails && !editor.worldMode && editor.curLayerInstance!=null;
+		grid.visible = settings.v.grid && settings.v.showDetails && !editor.worldLayoutMode && editor.curLayerInstance!=null;
 	}
 
 	inline function updateGridPos() {

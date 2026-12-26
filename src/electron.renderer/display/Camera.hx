@@ -151,16 +151,18 @@ class Camera extends dn.Process {
 		}
 
 		if( !usedMouseWheel )
-			if( worldMode ) {
+			if( worldMode && editor.worldModeShowAll ) {
 				targetZoom = snapZoomValue( M.fmax(0.3, getFitZoom()*0.8) );
 				cd.setS("keepAutoZoom",ANIM_KEEP_DURATION_S);
 				if( curWorld.levels.length<=1 )
 					targetZoom*=0.5;
 			}
-			else if( restoreLevelView(editor.project, editor.curLevel) )
-				editor.ge.emit( ViewportChanged(true) );
-			else
-				fit();
+			else if( !worldMode ) {
+				if( restoreLevelView(editor.project, editor.curLevel) )
+					editor.ge.emit( ViewportChanged(true) );
+				else
+					fit();
+			}
 	}
 
 	function onGlobalEvent(e:GlobalEvent) {
@@ -190,7 +192,7 @@ class Camera extends dn.Process {
 	}
 
 	function getFitZoom() : Float {
-		if( editor.worldMode) {
+		if( editor.worldLayoutMode ) {
 			var b = curWorld.getWorldBounds();
 			var padX = (b.right-b.left) * 0.1 + 300*pixelRatio;
 			var padY = (b.bottom-b.top) * 0.1;
@@ -214,7 +216,7 @@ class Camera extends dn.Process {
 		cancelKeyboardPanning();
 
 		// Scroll
-		if( editor.worldMode ) {
+		if( editor.worldLayoutMode ) {
 			var b = curWorld.getWorldBounds();
 			targetWorldX = 0.5 * (b.left + b.right);
 			targetWorldY = 0.5 * (b.top + b.bottom);
@@ -254,7 +256,7 @@ class Camera extends dn.Process {
 
 
 	inline function set_levelX(v:Float) {
-		if( editor.curLevelId!=null && !editor.worldMode && !isAnimated() )
+		if( editor.curLevelId!=null && !editor.worldLayoutMode && !isAnimated() )
 			v = M.fclamp( v, -MAX_FOCUS_PADDING_X/adjustedZoom, editor.curLevel.pxWid + MAX_FOCUS_PADDING_X/adjustedZoom );
 
 		return worldX = v + editor.curLevel.worldX;
@@ -266,7 +268,7 @@ class Camera extends dn.Process {
 
 
 	inline function set_levelY(v:Float) {
-		if( editor.curLevelId!=null && !editor.worldMode && !isAnimated() )
+		if( editor.curLevelId!=null && !editor.worldLayoutMode && !isAnimated() )
 			v = M.fclamp( v, -MAX_FOCUS_PADDING_Y/adjustedZoom, editor.curLevel.pxHei+MAX_FOCUS_PADDING_Y/adjustedZoom );
 
 		return worldY = v + editor.curLevel.worldY;
@@ -313,7 +315,7 @@ class Camera extends dn.Process {
 		final mul = 2.3;
 		if( l!=null )
 			return M.fmin( width/(l.pxWid*mul), height/(l.pxHei*mul) );
-		else if( editor.worldMode )
+		else if( editor.worldLayoutMode )
 			return MIN_WORLD_ZOOM;
 		else if( editor!=null && editor.curLevel!=null && !isAnimated() )
 			return M.fmin( width/(editor.curLevel.pxWid*mul), height/(editor.curLevel.pxHei*mul) );

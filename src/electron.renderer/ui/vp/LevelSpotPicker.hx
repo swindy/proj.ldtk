@@ -8,6 +8,7 @@ private typedef LinearInsertPoint = {
 
 class LevelSpotPicker extends ui.ValuePicker<Coords> {
 	var initialWorldMode = false;
+	var initialWorldModeShowAll = false;
 	var modeRestored = false;
 	var insertCursor : h2d.Graphics;
 
@@ -17,8 +18,9 @@ class LevelSpotPicker extends ui.ValuePicker<Coords> {
 		setInstructions("Pick a spot for a new level");
 
 		initialWorldMode = editor.worldMode;
-		if( !editor.worldMode ) {
-			editor.setWorldMode(true);
+		initialWorldModeShowAll = editor.worldModeShowAll;
+		if( !editor.worldMode || !editor.worldModeShowAll ) {
+			editor.setWorldMode(true, false, true);
 			editor.camera.fit();
 		}
 
@@ -271,8 +273,8 @@ class LevelSpotPicker extends ui.ValuePicker<Coords> {
 		if( modeRestored )
 			return;
 		modeRestored = true;
-		if( editor.worldMode!=initialWorldMode )
-			editor.setWorldMode( initialWorldMode );
+		if( editor.worldMode!=initialWorldMode || editor.worldModeShowAll!=initialWorldModeShowAll )
+			editor.setWorldMode( initialWorldMode, false, initialWorldModeShowAll );
 	}
 
 	override function onPick(m:Coords) {

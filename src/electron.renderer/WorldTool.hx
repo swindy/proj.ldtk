@@ -13,7 +13,7 @@ class WorldTool extends dn.Process {
 	var origin : Coords;
 	var clicked = false;
 	var dragStarted = false;
-	var worldMode(get,never) : Bool; inline function get_worldMode() return editor.worldMode;
+	var worldMode(get,never) : Bool; inline function get_worldMode() return editor.worldLayoutMode;
 
 	var tmpRender : h2d.Graphics;
 	var cursor : h2d.Graphics;
@@ -114,7 +114,7 @@ class WorldTool extends dn.Process {
 							enable: ()->w.iid!=editor.curWorldIid,
 							cb: ()->{
 								editor.selectWorld(w,true);
-								editor.setWorldMode(true);
+								editor.setWorldMode(true, false, true);
 							},
 						});
 					}
@@ -130,7 +130,7 @@ class WorldTool extends dn.Process {
 							cb: ()->{
 								if( l.moveToWorld(w) ) {
 									editor.selectWorld(w,true);
-									editor.setWorldMode(true);
+									editor.setWorldMode(true, false, true);
 									editor.selectLevel(l);
 									editor.camera.fit(true);
 									N.success("Successfully moved level to world "+w.identifier);

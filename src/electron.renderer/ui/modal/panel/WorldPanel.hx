@@ -2,6 +2,7 @@ package ui.modal.panel;
 
 class WorldPanel extends ui.modal.Panel {
 	var levelInstanceForm : ui.LevelInstanceForm;
+	var levelBrowser : ui.LevelBrowser;
 
 	public function new() {
 		super();
@@ -41,7 +42,7 @@ class WorldPanel extends ui.modal.Panel {
 						}
 					project.removeWorld(deleted);
 					editor.ge.emit( WorldRemoved(deleted) );
-					editor.setWorldMode(true);
+					editor.setWorldMode(true, false, editor.worldModeShowAll);
 				}
 			);
 		});
@@ -72,7 +73,7 @@ class WorldPanel extends ui.modal.Panel {
 						editor.invalidateLevelCache(nl);
 					curWorld.removeLevel(deleted);
 					editor.ge.emit( LevelRemoved(deleted) );
-					editor.setWorldMode(true);
+					editor.setWorldMode(true, false, editor.worldModeShowAll);
 				}
 			);
 		});
@@ -105,6 +106,9 @@ class WorldPanel extends ui.modal.Panel {
 
 		updateWorldForm();
 
+		levelBrowser = new ui.LevelBrowser();
+		editor.levelBrowser = levelBrowser;
+
 		if( editor.gifMode )
 			jModalAndMask.hide();
 	}
@@ -112,6 +116,12 @@ class WorldPanel extends ui.modal.Panel {
 
 	override function onDispose() {
 		super.onDispose();
+		if( editor.levelBrowser==levelBrowser )
+			editor.levelBrowser = null;
+		if( levelBrowser!=null ) {
+			levelBrowser.dispose();
+			levelBrowser = null;
+		}
 		levelInstanceForm.dispose();
 		levelInstanceForm = null;
 	}

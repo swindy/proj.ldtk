@@ -45,9 +45,7 @@ class LevelBrowser {
 	var query = "";
 	var filterMode = "";
 	var listedWorldIid : String;
-	var collapsed = false;
 	var expandedHeight = DEFAULT_HEIGHT;
-	var pendingScrollUid : Null<Int>;
 
 	// Editor-local per-project state (never written to project data)
 	var localStateProjectIid : String;
@@ -69,7 +67,7 @@ class LevelBrowser {
 
 	public function new() {
 		jRoot = new J("#levelBrowser");
-		jTitle = jRoot.find(".levelBrowserHeader>.title");
+		jTitle = jRoot.prev(".levelBrowserCollapser");
 		jCount = jTitle.find(".count");
 		jManageGroups = jTitle.find(".manageGroups");
 		jSearch = jRoot.find(".searchWrapper input.search");
@@ -102,8 +100,6 @@ class LevelBrowser {
 	}
 
 	function bindEvents() {
-		jTitle.on("click.lb", function(_) toggleCollapsed());
-
 		jManageGroups.on("click.lb", function(ev:js.jquery.Event) {
 			ev.preventDefault();
 			ev.stopPropagation();
@@ -166,8 +162,6 @@ class LevelBrowser {
 	}
 
 	function onResizerMouseDown(ev:js.jquery.Event) {
-		if( collapsed )
-			return;
 		ev.preventDefault();
 		var startY = ev.pageY;
 		var startH = jRoot.outerHeight();
@@ -258,25 +252,6 @@ class LevelBrowser {
 			var l = project.getLevelAnywhere(targetUid);
 			if( l!=null )
 				editor.selectLevel(l, true);
-		}
-	}
-
-	function toggleCollapsed() {
-		collapsed = !collapsed;
-		if( collapsed ) {
-			jRoot.addClass("collapsed");
-		}
-		else {
-			jRoot.removeClass("collapsed");
-			jRoot.css("height", expandedHeight+"px");
-			if( pendingScrollUid!=null ) {
-				var uid = pendingScrollUid;
-				pendingScrollUid = null;
-				scrollToUid(uid);
-			}
-			else
-				scrollToUid(editor.curLevelId);
-			forceRender();
 		}
 	}
 
@@ -579,7 +554,7 @@ class LevelBrowser {
 			if( l==null )
 				return;
 			jListWrapper.focus();
-			if( !editor.worldMode && l.uid==editor.curLevelId && l._world==editor.curWorld )
+			if( !editor.worldLayoutMode && l.uid==editor.curLevelId && l._world==editor.curWorld )
 				return;
 			editor.selectLevel(l, true);
 		});
@@ -600,7 +575,7 @@ class LevelBrowser {
 	}
 
 	function updateRows() {
-		if( collapsed || disposed )
+		if( disposed )
 			return;
 
 		var total = filtered.length;
@@ -660,11 +635,6 @@ class LevelBrowser {
 			}
 		if( idx<0 )
 			return;
-
-		if( collapsed ) {
-			pendingScrollUid = uid;
-			return;
-		}
 
 		var viewH = jListWrapper.innerHeight();
 		if( viewH<=0 )
@@ -902,7 +872,7 @@ class LevelBrowser {
 			var deleted = l;
 			var wasCurrent = editor.curLevel==deleted;
 			if( wasCurrent && closest!=null )
-				editor.selectLevel(closest, !editor.worldMode);
+				editor.selectLevel(closest, !editor.worldLayoutMode);
 
 			for(nl in deleted.getNeighbours())
 				editor.invalidateLevelCache(nl);
@@ -1098,6 +1068,8 @@ class LevelBrowser {
 
 		App.ME.jBody.off(".lbResize");
 
+		if( jTitle!=null )
+			jTitle.off(".lb");
 		if( jRoot!=null ) {
 			jRoot.off(".lb");
 			jRoot.find("*").off(".lb");
