@@ -53,10 +53,21 @@ app.on('browser-window-created',(_,win)=>{
       await js('document.querySelector(".changelog .close")?.click()')
       await wait(500)
       console.log(await js('document.body.innerText.slice(-200)'))
-      for(let run=0;run<2;run++) {
+      for(let run=0;run<4;run++) {
         if(!run){
           win.focus()
           for(const type of ['keyDown','keyUp','keyDown','keyUp'])view.sendInputEvent({type,keyCode:'F6'})
+        } else if(run===3) {
+          win.focus()
+          const point=await js('(()=>{const r=document.querySelector("canvas").getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()')
+          view.sendInputEvent({type:'mouseMove',...point})
+          await wait(200)
+          view.sendInputEvent({type:'keyDown',keyCode:'Shift'})
+          for(const type of ['keyDown','keyUp'])view.sendInputEvent({type,keyCode:'F6',modifiers:['shift']})
+          view.sendInputEvent({type:'keyUp',keyCode:'Shift'})
+        } else if(run===1) {
+          win.focus()
+          for(const type of ['keyDown','keyUp'])view.sendInputEvent({type,keyCode:'F5'})
         } else await js('document.querySelector(".startPlaytest").click()')
         await until('document.querySelector(".stopPlaytest").style.display!=="none"')
         assert.ok(await js('document.querySelector(".editProject")!=null'))
@@ -66,7 +77,12 @@ app.on('browser-window-created',(_,win)=>{
           require('node:child_process').execFileSync('node',['tests/playtest/inspect-window.mjs',profile,String(donor.px[0]+donor.px[1]*level.pxWid)],
             {timeout:15000,stdio:'inherit',windowsHide:true})
         }
-        await js('document.querySelector(".stopPlaytest").click()')
+        if(run===1){
+          win.focus()
+          view.sendInputEvent({type:'keyDown',keyCode:'Shift'})
+          for(const type of ['keyDown','keyUp'])view.sendInputEvent({type,keyCode:'F5',modifiers:['shift']})
+          view.sendInputEvent({type:'keyUp',keyCode:'Shift'})
+        } else await js('document.querySelector(".stopPlaytest").click()')
         await until('document.querySelector(".stopPlaytest").style.display==="none"')
       }
       console.log('PASS desktop start, stop and restart')

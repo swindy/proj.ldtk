@@ -81,16 +81,25 @@ class PlaytestProcess {
 
 function install(app,ipc,dir) {
   const manager = new PlaytestProcess(dir)
-  ipc.handle('playtest:start',(ev,req) => manager.start(req, data => {
-    if (!ev.sender.isDestroyed()) ev.sender.send('playtest:exit',data)
-  }))
-  ipc.handle('playtest:stop',async () => {
+  async function stop() {
     const state = manager.active
     if (!state) return false
     const closed = new Promise(resolve => state.child.once('close',resolve))
     manager.stop()
     await closed
     return true
+  }
+  ipc.handle('playtest:stop',stop)
+  ipc.handle('playtest:start',async (ev,req) => {
+    if (req.restart && manager.active) {
+      const config=settings(dir,req.iid,req.project).get()
+      if (!config) throw Error('Missing project settings')
+      validate(req.project,config.exe,config.root)
+      await stop()
+    }
+    return manager.start(req, data => {
+      if (!ev.sender.isDestroyed()) ev.sender.send('playtest:exit',data)
+    })
   })
   app.on('will-quit',() => manager.stop())
   app.on('before-quit',() => manager.stop())

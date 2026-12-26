@@ -180,6 +180,13 @@ class Editor extends Page {
 	var playtestBusy = false;
 	var playtestSession:Null<String>;
 
+	function hasRuntime():Bool {
+		try {
+			var runtime:Dynamic = js.Syntax.code("require('./playtest.cjs')");
+			return runtime.settings(Settings.getDir(),project.iid,project.filePath.full).get()!=null;
+		} catch(_) return false;
+	}
+
 	function onPlaytestExit(_:Dynamic,info:Dynamic) {
 		if( info.session==playtestSession ) {
 			playtestSession = null;
@@ -187,13 +194,24 @@ class Editor extends Page {
 		}
 	}
 
-	public function playtest(?callback:Dynamic->Void) {
-		if( playtestBusy || playtestSession!=null || curLevel==null ) return;
+	public function playtest(?callback:Dynamic->Void, normal=false, atMouse=false) {
+		if( playtestBusy || curLevel==null ) return;
+		var position = null;
+		if( atMouse ) {
+			var m = getMouse();
+			if( worldMode || !curLevel.inBounds(m.levelX,m.levelY) ) {
+				N.error(L.untranslated("请将鼠标移到关卡内"));
+				return;
+			}
+			position = {x:Std.int(m.levelX/16), y:Std.int(m.levelY/16), direction:"down"};
+		}
+		jMainPanel.find(".startPlaytest").text("…");
 		playtestBusy = true;
 		var target = curLevel;
 		var original = project;
 		function finish(result:Dynamic) {
 			playtestBusy = false;
+			jMainPanel.find(".startPlaytest").text("▶");
 			if( callback!=null ) callback(result);
 		}
 		saveForPlaytest(result -> {
@@ -206,7 +224,8 @@ class Editor extends Page {
 						return;
 					}
 					electron.renderer.IpcRenderer.invoke("playtest:start", {
-						project:path, iid:project.iid, level:target.identifier
+						project:path, iid:project.iid, level:normal ? null : target.identifier,
+						mode:normal ? "normal" : "level", spawn:position, restart:playtestSession!=null
 					}).then((data:Dynamic) -> {
 						playtestSession = data.session;
 						jMainPanel.find(".stopPlaytest").show();
@@ -626,7 +645,11 @@ class Editor extends Page {
 		super.onKeyPress(keyCode);
 
 		switch keyCode {
-			case K.F6 if( !hasInputFocus() ): playtest();
+			case K.F5, K.F6 if( !hasInputFocus() && !ui.Modal.hasAnyOpen() && hasRuntime() ):
+				if( keyCode==K.F5 && App.ME.isShiftDown() )
+					electron.renderer.IpcRenderer.invoke("playtest:stop");
+				else playtest(null,keyCode==K.F5,App.ME.isShiftDown());
+				return;
 
 			// Select layers (numbers 1-9-0)
 			case k if( k>=48 && k<=57 && !hasInputFocus() ):
