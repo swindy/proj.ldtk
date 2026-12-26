@@ -2,7 +2,6 @@ package rpg;
 
 import js.lib.Error;
 import js.node.Fs;
-import js.node.Path;
 import haxe.Json;
 
 /** Editable copy of game/database.json. Keep unrecognized runtime data when saving. */
@@ -21,7 +20,7 @@ class DatabaseModel {
 	public final path:String;
 	public var data(default,null):Dynamic;
 	var snapshot:String;
-	var original:Null<String>;
+	var original:String;
 
 	public static function label(id:String):String {
 		for( category in categories ) if( category.id==id ) return category.label;
@@ -34,7 +33,7 @@ class DatabaseModel {
 	public function new(path:String) {
 		this.path = path;
 		original = read();
-		data = original!=null ? Json.parse(original) : EventUi.clone(EventUi.asset("database-v1.json"));
+		data = Json.parse(original);
 		if( data==null || js.Syntax.strictNeq(data.version,1) ) throw new Error("不支持的数据库版本");
 		for( c in categories ) if( isList(c.id) ) {
 			var list = Reflect.field(data,c.id);
@@ -44,9 +43,9 @@ class DatabaseModel {
 		snapshot = Json.stringify(data);
 	}
 
-	function read():Null<String> {
-		var file = Events.databaseFile(path);
-		return Fs.existsSync(file) ? Fs.readFileSync(file,"utf8") : null;
+	function read():String {
+		Events.requireGameData(path);
+		return Fs.readFileSync(Events.databaseFile(path),"utf8");
 	}
 
 	public function rows(id:String):Array<Dynamic> return Reflect.field(data,table(id));
@@ -178,16 +177,13 @@ class DatabaseModel {
 		num("初始金币",data.gold,0,MAX_REWARD);
 		num("画面宽度",data.screenWidth,1,16384);
 		num("画面高度",data.screenHeight,1,16384);
-		if( Fs.existsSync(Events.file(path)) || Events.drafts.exists(path) )
-			Events.validate(path,Events.current(path),null,data);
+		Events.validate(path,Events.current(path),null,data);
 	}
 
 	public function save() {
 		validate();
 		if( original!=read() ) throw new Error("数据库已被其他窗口修改，请重新打开");
 		var dest = Events.databaseFile(path);
-		var dir = Path.dirname(dest);
-		if( !Fs.existsSync(dir) ) Fs.mkdirSync(dir);
 		var temp = dest+"."+Events.uuid()+".tmp";
 		var output = Json.stringify(data,null,"  ")+"\n";
 		try {

@@ -101,6 +101,7 @@ class Home extends Page {
 
 		// Samples
 		var path = JsTools.getSamplesDir();
+		var thumbs = JsTools.getExtraFilesDir("samples")+"/thumbs";
 		App.LOG.debug("samplesDir="+path);
 		var files = NT.readDir(path);
 		var jSamples = jPage.find(".allSamples");
@@ -117,7 +118,7 @@ class Home extends Page {
 
 			var jSample = new J('<div class="sample"/>');
 			jSample.appendTo(jScroller);
-			jSample.append('<div class="thumb" style="background-image:url($path/thumbs/${fp.fileName}.png)"></div>');
+			jSample.append('<div class="thumb" style="background-image:url($thumbs/${fp.fileName}.png)"></div>');
 			var name = StringTools.replace( fp.fileName, "_", " " );
 			jSample.append('<div class="name">$name</div>');
 			jSample.click(_->{
@@ -391,7 +392,7 @@ class Home extends Page {
 	public function onLoad(?openPath:String) {
 		if( openPath==null )
 			openPath = App.ME.getDefaultDialogDir();
-		dn.js.ElectronDialogs.openFile(["."+Const.FILE_EXTENSION,".json"], openPath, function(filePath) {
+		dn.js.ElectronDialogs.openFile(["."+Const.FILE_EXTENSION], openPath, function(filePath) {
 			App.ME.loadProject(filePath);
 		});
 	}

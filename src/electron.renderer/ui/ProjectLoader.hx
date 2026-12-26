@@ -2,7 +2,6 @@ package ui;
 
 enum LoadingError {
 	ProjectNotFound;
-	ExternalDirMissing(relPath:String);
 	FileRead(err:String);
 	JsonParse(err:String);
 	ProjectInit(err:String);
@@ -16,8 +15,6 @@ class ProjectLoader {
 	var progress : ui.modal.Progress;
 	var onLoad : data.Project -> Void;
 	var onError : LoadingError->Void;
-	var needReSaving = false;
-	var fixedLevelPaths : Array<String> = [];
 	var archive : Null<misc.ProjectStorage.EditorArchive>;
 
 	public function new(filePath:String, onLoad, onError, ?levelIndex:Int) {
@@ -46,16 +43,14 @@ class ProjectLoader {
 		var raw : String = null;
 		var p : data.Project = null;
 
-
-		// Load JSON file
+		// Mount the ZIP before parsing its main JSON.
 		progress.addOp({
 			label: 'Reading $fileName...',
 			cb: ()->{
 				log.add(tag, 'Loading project $fileName...');
 				raw = try {
-					if( ProjectStorage.isZip(filePath) )
-						archive = ProjectStorage.create(filePath);
-					NT.readFileString(archive==null ? filePath : archive.workPath);
+					archive = ProjectStorage.create(filePath);
+					NT.readFileString(archive.workPath);
 				}
 				catch(err:Dynamic) {
 					error( FileRead( Std.string(err) ) );
@@ -80,22 +75,6 @@ class ProjectLoader {
 				}
 
 				log.add(tag, "  Project appBuildId="+json.appBuildId+" appJsonVersion="+Const.getJsonVersion()+" jsonVersion="+json.jsonVersion);
-
-				if( !App.ME.isInAppDir(filePath,true) ) { // not a sample
-					// Project was created with an older appBuildId
-					#if !debug
-					if( archive==null && (json.appBuildId==null || json.appBuildId < Const.getAppBuildId()) ) {
-						log.add(tag, "  Need re-saving (reason: json appBuildId is older)");
-						needReSaving = true;
-					}
-					#end
-
-					// Project has an older JSON version
-					if( json!=null && Version.lower(json.jsonVersion, Const.getJsonVersion(), false) ) {
-						log.add(tag, "  Need re-saving (reason: json version is older than app)");
-						needReSaving = true;
-					}
-				}
 			}
 		});
 
@@ -112,99 +91,25 @@ class ProjectLoader {
 			}
 		});
 
-		// Load external levels (optional)
+		// Only the initial level needs its layer data at startup.
 		progress.addOp({
 			label: "Loading levels...",
 			cb: ()->{
-				if( p.externalLevels && archive==null ) {
-					var extPath = p.makeAbsoluteFilePath( p.getRelExternalFilesDir() );
-					if( !NT.fileExists(extPath) ) {
-						log.error("The external level dir is missing");
-						error( ExternalDirMissing(extPath) );
+				p.resetQuickLevelAccesses();
+				var initial = page.Editor.initialLevel(p,levelIndex);
+				if( initial!=null ) {
+					try initial.ensureLoaded() catch(e:Dynamic) {
+						error(ProjectInit(Std.string(e)));
 						return;
 					}
-
-					var levelProgress = new ui.modal.Progress(L.t._("::file::: Levels...", {file:fileName}), ()->done(p));
-					function _failedLevel(w:data.World, idx:Int, err:String) {
-						log.error(err);
-						w.levels.splice(idx,1);
-						w.createLevel(idx);
-					}
-
-					log.add(tag, "Loading external levels...");
-					for(w in p.worlds) {
-						var idx = 0;
-						for(l in w.levels) {
-							var curIdx = idx;
-							levelProgress.addOp({
-								label: l.identifier,
-								cb: ()->{
-									log.add(tag, "  "+l.externalRelPath+"...");
-									var path = p.makeAbsoluteFilePath(l.externalRelPath, false);
-									if( !NT.fileExists(path) ) {
-										// Detect external dir dirty renaming
-										var file = dn.FilePath.extractFileWithExt(l.externalRelPath);
-										path = p.makeAbsoluteFilePath( p.getRelExternalFilesDir()+"/"+file );
-										fixedLevelPaths.push(file);
-										log.add(tag, "  Need re-saving (reason: external dir was renamed outside of LDtk)");
-										needReSaving = true;
-									}
-
-									if( !NT.fileExists(path) ) {
-										_failedLevel(w, curIdx, "Level file not found "+path);
-										return;
-									}
-
-									// Parse level
-									try {
-
-										var raw = NT.readFileString(path);
-										var lJson = haxe.Json.parse(raw);
-										var l = data.Level.fromJson(p, w, lJson, true);
-										w.levels[curIdx] = l;
-									}
-									catch(e:Dynamic) {
-										_failedLevel(w, curIdx, "Error while parsing level file "+l.externalRelPath);
-									}
-								}
-							});
-							idx++;
-						}
-					}
 				}
-				else {
-					// Embedded JSON is complete. Archive headers resolve their layers on demand.
-					if( archive!=null ) {
-						p.resetQuickLevelAccesses();
-						var initial = page.Editor.initialLevel(p,levelIndex);
-						if( initial!=null ) {
-							try initial.ensureLoaded() catch(e:Dynamic) {
-								error(ProjectInit(Std.string(e)));
-								return;
-							}
-						}
-					}
-					done(p);
-				}
+				done(p);
 			}
 		});
-
-		// Init quick level access
-		progress.addOp({
-			label: "Init quick level access...",
-			cb: ()->p.resetQuickLevelAccesses(),
-		});
-
 	}
 
 
 	function done(p:data.Project) {
-		if( needReSaving ) {
-			log.add(tag, "Project file was created using an older version of LDtk, re-saving is recommended to upgrade it.");
-			for(w in p.worlds)
-			for(l in w.levels)
-				l.invalidateJsonCache();
-		}
 		log.add(tag, "Loading complete.");
 
 		// Custom commands
@@ -215,16 +120,7 @@ class ProjectLoader {
 			// Error log
 			if( log.containsAnyCriticalEntry() )
 				new ui.modal.dialog.LogPrint(log, L.t._("Project errors"));
-
-			// Fixed external level paths
-			if( fixedLevelPaths.length>0 ) {
-				new ui.modal.dialog.Message(
-					L.t._("Loading successful, but the following level paths were fixed automatically.\nIt seems like you renamed your LDtk project externally: this is defintely NOT recommended, and you should ALWAYS use the \"Save As\" or \"Rename\" buttons from the Project panel (P shortcut).\nAnyway, it seems like everything is fine. Hopefully. Don't do that again, please.\n ::paths::", { paths:"<ul class='fileList'><li>"+fixedLevelPaths.join("</li><li>")+"</li></ul>" }),
-					"warn"
-				);
-			}
 		});
-
 	}
 
 	function error(err:LoadingError) {
@@ -234,7 +130,6 @@ class ProjectLoader {
 
 		log.error( switch err {
 			case ProjectNotFound: "Project file not found";
-			case ExternalDirMissing(relPath): 'External directory "$relPath" is missing';
 			case FileRead(err): err;
 			case JsonParse(err): err;
 			case ProjectInit(err): err;
@@ -245,9 +140,6 @@ class ProjectLoader {
 		switch err {
 			case ProjectNotFound:
 				N.error("Project file not found");
-
-			case ExternalDirMissing(relPath):
-				new ui.modal.dialog.Message( L.t._("Directory \"::dir::\" not found!\nThe levels should be saved separately in this directory, but it's now missing. Did you rename the project manually, or forgot to copy it?", { dir:relPath }) );
 
 			case UnsupportedWinNetDrive:
 				new ui.modal.dialog.Message( L._UnsupportedWinNetDir() );

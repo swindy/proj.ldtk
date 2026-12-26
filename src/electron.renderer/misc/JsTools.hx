@@ -1037,7 +1037,7 @@ class JsTools {
 	}
 
 	public static function getSamplesDir() {
-		return getExtraFilesDir("samples");
+		return getExtraFilesDir("packedSamples");
 	}
 
 	public static function locateFile(path:String, isFile:Bool) {

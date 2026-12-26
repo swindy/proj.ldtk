@@ -16,7 +16,6 @@ if (typeof window !== 'undefined') {
 }
 
 function readMain(file) {
-  if (!zip.isZip(file)) return fs.readFileSync(file, 'utf8')
   const reader = zip.open(file)
   try { return reader.read(reader.project).toString('utf8') }
   finally { reader.close() }
@@ -57,8 +56,10 @@ function exportJson(file, parent) {
   } finally { reader.close() }
 }
 
-function convert(source, target, projectJson) {
-  const {entries, manifest} = resources.collect(source, {projectJson})
+// The Ogmo importer produces a new in-memory project, not an existing LDtk file.
+function importProject(source, target, projectJson) {
+  if (typeof projectJson !== 'string') throw Error('缺少导入工程数据')
+  const {entries, manifest} = resources.collect(source, {projectJson,newProject:true})
   zip.pack(target, entries, manifest)
 }
 
@@ -100,17 +101,21 @@ function create(file) {
   const counts = {reads:0, copied:0, written:0}
   const atlasCounts = {reads:0,hits:0,released:0}
   const atlasFiles = new Map()
-  if (file) {
-    try {
+  try {
+    if (file) {
       current = path.resolve(file)
       archive = mount(zip.open(current),root)
       project = archive.zip.project
       fs.writeFileSync(path.join(root,project),archive.main,{flag:'wx'})
-    } catch (error) {
-      archive?.zip.close()
-      fs.rmSync(root, {recursive:true,force:true})
-      throw error
+    } else {
+      fs.mkdirSync(path.join(root,'game'))
+      for (const [name,data] of resources.missingGameData())
+        fs.writeFileSync(path.join(root,name),data,{flag:'wx'})
     }
+  } catch (error) {
+    archive?.zip.close()
+    fs.rmSync(root, {recursive:true,force:true})
+    throw error
   }
   const workPath = path.join(root, project)
   const pending = new Map()
@@ -299,7 +304,7 @@ function readLevel(workPath,header) {
   if (header.layerInstances != null || !header.externalRelPath) return header
   const session = sessions.get(path.resolve(workPath))
   if (session) return session.readLevel(header.iid ?? header.identifier)
-  return JSON.parse(fs.readFileSync(path.resolve(path.dirname(workPath),header.externalRelPath),'utf8'))
+  throw Error('独立关卡必须来自已打开的 ZIP 工程，请先运行 tools/upgrade-ldtk.cjs')
 }
 
 function entityRows(workPath,iid) {
@@ -322,4 +327,4 @@ function publish(workPath,tmp,target) {
   else fs.renameSync(tmp,target)
 }
 
-module.exports = {isZip:zip.isZip, readMain, readLevel, entityRows, materializeAtlas, create, convert, exportJson, stageEvents, cancelEvents, publish}
+module.exports = {readMain, readLevel, entityRows, materializeAtlas, create, importProject, exportJson, stageEvents, cancelEvents, publish}

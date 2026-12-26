@@ -23,3 +23,4 @@
 --macro MacroTools.dumpBuildVersionToFile()
 --macro MacroTools.buildLatestReleaseNotes()
 --macro Assets.enableXmlFonts()
+-cmd node tools/pack-samples.cjs

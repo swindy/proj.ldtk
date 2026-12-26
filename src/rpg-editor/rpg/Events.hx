@@ -22,10 +22,15 @@ class Events {
 
 	static function read(path:String):Dynamic return Json.parse(Fs.readFileSync(path, "utf8"));
 
+	public static function requireGameData(p:String):Void {
+		for (path in [databaseFile(p),file(p)])
+			if (!Fs.existsSync(path))
+				throw new Error("工程缺少 game/" + Path.basename(path) + "，请先运行 node tools/upgrade-ldtk.cjs 升级工程");
+	}
+
 	public static function load(p:String):Dynamic {
-		final path = file(p);
-		if (Fs.existsSync(path)) return read(path);
-		return {version:1, events:[], bindings:{}};
+		requireGameData(p);
+		return read(file(p));
 	}
 
 	public static function current(p:String):Dynamic return drafts.get(p) ?? load(p);
@@ -38,14 +43,26 @@ class Events {
 		});
 	}
 
-	public static function entities(p:String):Array<Dynamic> {
+	public static function entities(p:String,onlyCheckEventIds = false):Array<Dynamic> {
+		// A default empty library can only be referenced by an eventId field.
+		// Don't open every level of an unindexed terrain map just to validate it.
 		#if editor
-		if (page.Editor.exists() && page.Editor.ME.project?.workPath == p)
-			return page.MapEvents.entities(page.Editor.ME.project);
+		if (page.Editor.exists() && page.Editor.ME.project?.workPath == p) {
+			final project = page.Editor.ME.project;
+			if (onlyCheckEventIds && !Lambda.exists(project.defs.entities,e -> {
+				final f = e.getFieldDef("eventId");
+				return f != null && !storyNumber(e.identifier,f.getJsonTypeString());
+			})) return [];
+			return page.MapEvents.entities(project);
+		}
 		#end
 		final storage:Dynamic = EventUi.asset("project-storage.cjs");
 		final rows:Array<Dynamic> = [];
 		final project = read(p);
+		final defs:Array<Dynamic> = project.defs?.entities;
+		if (onlyCheckEventIds && defs != null && !Lambda.exists(defs,e ->
+			Lambda.exists((e.fieldDefs ?? [] : Array<Dynamic>),f ->
+				f.identifier == "eventId" && !storyNumber(e.identifier,f.__type)))) return [];
 		var levels:Array<Dynamic> = project.levels ?? [];
 		if (levels.length == 0 && project.worlds != null)
 			levels = [for (world in (project.worlds:Array<Dynamic>)) for (level in (world.levels:Array<Dynamic>)) level];
@@ -54,7 +71,7 @@ class Events {
 			var data:Dynamic = null;
 			if (cached == null) {
 				data = storage.readLevel(p,level);
-				// Reading an older archive creates its missing summary. Plain JSON has no index.
+				// Read the body only when the optional entity index lacks this level.
 				cached = storage.entityRows(p,level.iid);
 			}
 			if (cached != null) {
@@ -71,8 +88,8 @@ class Events {
 	}
 
 	public static function database(p:String):Dynamic {
-		final target = databaseFile(p);
-		final db:Dynamic = Fs.existsSync(target) ? read(target) : EventUi.asset("database-v1.json");
+		requireGameData(p);
+		final db = read(databaseFile(p));
 		if (db == null || js.Syntax.strictNeq(db.version,1)) throw new Error("game/database.json version");
 		for (key in Reflect.fields(tables)) {
 			final name:String = Reflect.field(tables,key);
@@ -96,6 +113,30 @@ class Events {
 
 	static function fail(message:String):Void throw new Error("game/events.json " + message);
 
+	// The game also spawns entities declared in events.json for terrain-only
+	// maps. Validate their bindings without inserting them into LDtk layers.
+	static function overlayRows(p:String,overlays:Dynamic):Array<Dynamic> {
+		final rows:Array<Dynamic> = [];
+		function append(level:String,iid:String) {
+			final list = Reflect.field(overlays,level)?.entities;
+			if (list == null) return;
+			if (!Std.isOfType(list,Array)) fail("levels." + level + ".entities");
+			appendEntities(rows,level,iid,list);
+		}
+		#if editor
+		if (page.Editor.exists() && page.Editor.ME.project?.workPath == p) {
+			for (world in page.Editor.ME.project.worlds)
+				for (level in world.levels) append(level.identifier,level.iid);
+			return rows;
+		}
+		#end
+		final project = read(p);
+		for (level in (project.levels ?? [] : Array<Dynamic>)) append(level.identifier,level.iid);
+		for (world in (project.worlds ?? [] : Array<Dynamic>))
+			for (level in (world.levels:Array<Dynamic>)) append(level.identifier,level.iid);
+		return rows;
+	}
+
 	/**
 	 * New instances and edited database rows may not yet exist on disk. Validate
 	 * the candidate snapshot before either editor commits its changes.
@@ -105,9 +146,17 @@ class Events {
 			|| js.Lib.typeof(data.bindings) != "object" || data.bindings == null || Std.isOfType(data.bindings,Array))
 			fail("version or structure");
 		final db = databaseOverride ?? database(p);
-		rows ??= entities(p);
+		rows ??= entities(p,data.events.length == 0 && Reflect.fields(data.bindings).length == 0);
 		final instances:Map<String,Dynamic> = [];
 		for (row in rows) instances.set(row.iid,row);
+		if (data.levels != null) {
+			final extra = overlayRows(p,data.levels);
+			for (row in extra) {
+				if (!Std.isOfType(row.iid,String) || row.iid == "" || instances.exists(row.iid)) fail("levels iid " + row.iid);
+				instances.set(row.iid,row);
+			}
+			rows = rows.concat(extra);
+		}
 		final ids:Map<String,Bool> = [];
 		final events:Array<Dynamic> = data.events;
 		for (event in events) {
@@ -185,16 +234,22 @@ class Events {
 		}
 	}
 
+	// Campaign StoryEvent.eventId is a numeric script trigger. It never refers
+	// to a string ID in the project's game/events.json library.
+	static function storyNumber(entity:String,type:String):Bool return entity == "StoryEvent" && type == "Int";
+
 	public static function field(entity:Dynamic,key:String):Dynamic {
 		if (entity?.fieldInstances != null)
-			for (f in (entity.fieldInstances:Array<Dynamic>)) if (f.__identifier == key) return f.__value;
+			for (f in (entity.fieldInstances:Array<Dynamic>)) if (f.__identifier == key) {
+				if (key == "eventId" && storyNumber(entity.__identifier,f.__type)) return null;
+				return f.__value;
+			}
 		return null;
 	}
 
 	public static function stage(p:String,data:Dynamic,?rows:Array<Dynamic>):StagedEvents {
 		validate(p,data,rows);
 		final target = file(p);
-		Fs.mkdirSync(Path.dirname(target),cast {recursive:true});
 		final tmp = target + "." + uuid() + ".tmp";
 		final storage:Dynamic = EventUi.asset("project-storage.cjs");
 		function cleanup() {
@@ -228,6 +283,6 @@ class Events {
 
 	public static function beforePlay(p:String):Void {
 		if (drafts.exists(p)) save(p,drafts.get(p));
-		if (Fs.existsSync(file(p))) validate(p,load(p));
+		validate(p,load(p));
 	}
 }

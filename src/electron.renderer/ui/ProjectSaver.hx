@@ -10,7 +10,6 @@ private enum SavingState {
 	Backup;
 	CheckLevelCache;
 	SavingMainFile;
-	SavingExternLevels;
 	WritingImages;
 	ExportingTiled;
 	ExportingGMS;
@@ -30,10 +29,9 @@ class ProjectSaver extends dn.Process {
 	static var QUEUE : Array<ProjectSaver> = [];
 	var project : data.Project;
 	var state : SavingState;
-	var savingData : Null<FileSavingData>;
 	var onComplete : Null< Bool->Void >;
 	var useMetaBar = false;
-	// Converting a legacy project must never run its external-file cleanup.
+	// Only the Ogmo importer supplies an unpacked, in-memory project.
 	var packageCopy:Null<String>;
 
 
@@ -55,7 +53,6 @@ class ProjectSaver extends dn.Process {
 		super.onDispose();
 		QUEUE.remove(this);
 		project = null;
-		savingData = null;
 	}
 
 
@@ -124,15 +121,8 @@ class ProjectSaver extends dn.Process {
 					return;
 				}
 
-				var dir = project.getAbsExternalFilesDir();
-				if( packageCopy!=null ) {
-					beginNextState();
-					return;
-				}
-				if( project.archive==null && NT.fileExists(dir) && !NT.isDirectory(dir) ) {
-					// An existing dir conflicts
-					var f = project.filePath.fileName;
-					error( L.t._('I need to create a folder named "::name::", but there is a file with the exact same name there.', {name:f} ) );
+				if( project.archive==null && packageCopy==null ) {
+					error(L.untranslated("请先使用 tools/upgrade-ldtk.cjs 升级旧工程"));
 					return;
 				}
 				else {
@@ -216,82 +206,27 @@ class ProjectSaver extends dn.Process {
 
 			case SavingMainFile:
 				logState();
-				if( project.archive!=null || packageCopy!=null ) {
-					var failed:Null<String> = null;
-					ui.modal.Progress.single(L.t._("Saving project archive..."), ()->{
-						try {
-							var json = prepareProjectSavingData(project,true).projectJsonStr;
-							if( packageCopy!=null )
-								ProjectStorage.convert(project.workPath, packageCopy, json);
-							else {
-								project.archive.save(project.filePath.full, json);
-								project.markArchiveSaved();
-							}
+				var failed:Null<String> = null;
+				ui.modal.Progress.single(L.t._("Saving project archive..."), ()->{
+					try {
+						var json = prepareProjectJson(project);
+						if( packageCopy!=null )
+							ProjectStorage.importProject(project.workPath, packageCopy, json);
+						else {
+							project.archive.save(project.filePath.full, json);
+							project.markArchiveSaved();
 						}
-						catch(e:Dynamic) {
-							failed = Std.string(e);
-							App.LOG.error(failed);
-						}
-					}, ()->{
-						if( failed!=null )
-							error(L.untranslated(StringTools.htmlEscape(failed)));
-						else
-							beginState(packageCopy==null ? WritingImages : Done);
-					});
-					return;
-				}
-				var ops : Array<ui.modal.Progress.ProgressOp> = [];
-
-				ops.push({
-					label: "Preparing...",
-					cb: ()->{
-						log('  Preparing SavingData...');
-						savingData = ui.ProjectSaver.prepareProjectSavingData(project);
 					}
+					catch(e:Dynamic) {
+						failed = Std.string(e);
+						App.LOG.error(failed);
+					}
+				}, ()->{
+					if( failed!=null )
+						error(L.untranslated(StringTools.htmlEscape(failed)));
+					else
+						beginState(packageCopy==null ? WritingImages : Done);
 				});
-
-				var failed = false;
-				ops.push({
-					label: "Writing main file...",
-					cb: ()->{
-						log('  Writing ${project.filePath.full}...');
-						try NT.writeFileString(project.filePath.full, savingData.projectJsonStr) catch(_) {
-							failed = true;
-							error( L.t._("Could not write the project JSON file here! Maybe the destination is read-only?") );
-						}
-					}
-				});
-
-				new ui.modal.Progress("Saving main file...", ops, ()->if( !failed ) beginNextState());
-
-
-			case SavingExternLevels:
-				var levelDir = project.getAbsExternalFilesDir();
-
-				if( project.externalLevels ) {
-					logState();
-					initDir(levelDir, Const.LEVEL_EXTENSION);
-
-					var ops = [];
-					for(l in savingData.externLevels) {
-						var fp = dn.FilePath.fromFile( project.makeAbsoluteFilePath(l.relPath) );
-						ops.push({
-							label: "Level "+l.id,
-							cb: ()->{
-								NT.writeFileString(fp.full, l.jsonStr);
-							}
-						});
-					}
-					new ui.modal.Progress(Lang.t._("Saving levels"), ops, ()->beginNextState());
-				}
-				else {
-					// Remove previous external levels
-					if( NT.fileExists(levelDir) )
-						JsTools.removeDirFiles(levelDir, [Const.LEVEL_EXTENSION]);
-
-					beginNextState();
-				}
-
 
 			case WritingImages:
 				var baseDir = project.simplifiedExport
@@ -433,15 +368,8 @@ class ProjectSaver extends dn.Process {
 					});
 				}
 				else {
-					// Delete previous PNG dir
-					if( project.archive==null ) NT.removeDir( project.getAbsExternalFilesDir()+"/png" );
 					beginNextState();
 				}
-
-				// Also remove PNG dir if Simplified export is enabled
-				if( project.simplifiedExport && project.archive==null )
-					NT.removeDir( project.getAbsExternalFilesDir()+"/png" );
-
 
 			case ExportingTiled:
 				if( project.exportTiled ) {
@@ -463,10 +391,6 @@ class ProjectSaver extends dn.Process {
 					);
 				}
 				else {
-					// Remove previous tiled dir
-					var dir = project.getAbsExternalFilesDir() + "/tiled";
-					if( project.archive==null && NT.fileExists(dir) )
-						NT.removeDir(dir);
 					beginNextState();
 				}
 
@@ -490,10 +414,6 @@ class ProjectSaver extends dn.Process {
 					);
 				}
 				else {
-					// Remove previous GMS dir
-					var dir = project.getAbsExternalFilesDir() + "/gms2";
-					if( project.archive==null && NT.fileExists(dir) )
-						NT.removeDir(dir);
 					beginNextState();
 				}
 
@@ -542,8 +462,6 @@ class ProjectSaver extends dn.Process {
 					}
 				}
 				else {
-					if( project.archive==null && NT.fileExists(dirFp.full) )
-						NT.removeDir(dirFp.full);
 					beginNextState();
 				}
 
@@ -554,13 +472,6 @@ class ProjectSaver extends dn.Process {
 			case Done:
 				if( useMetaBar )
 					ui.modal.MetaProgress.completeCurrent();
-
-				// Delete empty project dir
-				var dir = project.getAbsExternalFilesDir();
-				if( project.archive==null && packageCopy==null && NT.fileExists(dir) && !NT.dirContainsAnyFile(dir) ) {
-					log('Removing empty dir: $dir');
-					NT.removeDir(dir);
-				}
 
 				// Finalize
 				logState();
@@ -612,8 +523,6 @@ class ProjectSaver extends dn.Process {
 
 			case SavingMainFile:
 
-			case SavingExternLevels:
-
 			case WritingImages:
 				if( !ui.modal.Progress.hasAny() )
 					beginNextState();
@@ -636,21 +545,11 @@ class ProjectSaver extends dn.Process {
 			return;
 		}
 
-		var subProjectDir = p.getAbsExternalFilesDir();
 		var sourceDir = dn.FilePath.fromDir( p.filePath.directoryWithSlash );
 		var backupDir = dn.FilePath.fromDir( p.getAbsBackupDir() + "/" + p.makeBackupDirName() );
 		log('Backing up $sourceDir to $backupDir...');
 
-		// List potential external levels
 		var allRelFiles = [ p.filePath.fileWithExt ];
-		if( !ProjectStorage.isZip(p.filePath.full) && NT.fileExists(subProjectDir) ) {
-			for( f in NT.readDir(subProjectDir) ) {
-				if( dn.FilePath.extractExtension(f)!=Const.LEVEL_EXTENSION )
-					continue;
-				allRelFiles.push(p.filePath.fileName+"/"+f);
-			}
-		}
-
 		// Copy files
 		log('  Found ${allRelFiles.length} files.');
 		initDir( backupDir.full );
@@ -710,55 +609,10 @@ class ProjectSaver extends dn.Process {
 		);
 	}
 
-	public static function prepareProjectSavingData(project:data.Project, forceSingleFile=false) : FileSavingData {
-		var savingData : FileSavingData = {
-			projectJsonStr: "?",
-			externLevels: [],
-		}
-
-		// Rebuild ToC
+	public static function prepareProjectJson(project:data.Project):String {
 		project.updateTableOfContent();
-
-		if( !project.externalLevels || forceSingleFile ) {
-			// Full single JSON
-			savingData.projectJsonStr = jsonStringify( project, project.toJson(forceSingleFile && project.archive!=null) );
-		}
-		else {
-			// Separate level JSONs
-			var idx = 0;
-			for(w in project.worlds)
-			for(l in w.levels)
-				savingData.externLevels.push({
-					jsonStr: !l.hasJsonCache() ? jsonStringify( project, l.toJson() ) : l.getCacheJsonString(),
-					relPath: l.makeExternalRelPath(idx++),
-					id: l.identifier,
-				});
-
-			// Build project JSON without level data
-			var idx = 0;
-			inline function _clearLevelData(levelJson:ldtk.Json.LevelJson) {
-				Reflect.deleteField(levelJson, dn.data.JsonPretty.HEADER_VALUE_NAME);
-				levelJson.layerInstances = null;
-				levelJson.externalRelPath = project.getLevelAnywhere(levelJson.uid).makeExternalRelPath(idx++);
-			}
-			var trimmedProjectJson = project.toJson();
-			if( project.hasFlag(MultiWorlds) ) {
-				for(worldJson in trimmedProjectJson.worlds)
-				for(levelJson in worldJson.levels)
-					_clearLevelData(levelJson);
-			}
-			else {
-				for(levelJson in trimmedProjectJson.levels)
-					_clearLevelData(levelJson);
-			}
-
-			savingData.projectJsonStr = jsonStringify( project, trimmedProjectJson );
-		}
-
-		return savingData;
+		return jsonStringify(project, project.toJson(project.archive!=null));
 	}
-
-
 
 	/* BACKUP FILE MANAGEMENT *****************************************************/
 

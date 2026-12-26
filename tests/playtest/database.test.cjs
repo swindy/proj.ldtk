@@ -5,6 +5,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const {DatabaseModel,Events} = require('./rpg-haxe.cjs')
+const {missingGameData} = require('../../app/assets/project-resources.cjs')
 
 function fixture(t,data) {
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ldtk-db-'))
@@ -12,17 +13,31 @@ function fixture(t,data) {
   const project = path.join(dir,'sample.ldtk')
   const file = path.join(dir,'game','database.json')
   fs.writeFileSync(project,JSON.stringify({levels:[{layerInstances:[]}]}))
-  if(data) {
-    fs.mkdirSync(path.dirname(file))
-    fs.writeFileSync(file,JSON.stringify(data))
-  }
+  fs.mkdirSync(path.dirname(file))
+  for (const [name,bytes] of missingGameData(new Set())) fs.writeFileSync(path.join(dir,name),bytes)
+  if(data) fs.writeFileSync(file,JSON.stringify(data))
   return {project,file,db:new DatabaseModel(project)}
 }
+
+for(const name of ['database.json','events.json']) test('missing game/'+name+' requires upgrade and is never recreated',t=>{
+  const {project,file,db}=fixture(t)
+  const missing=path.join(path.dirname(file),name)
+  const events=Events.load(project)
+  fs.unlinkSync(missing)
+  const upgrade=new RegExp('game/'+name+'.*tools/upgrade-ldtk\\.cjs')
+  assert.throws(()=>new DatabaseModel(project),upgrade)
+  assert.throws(()=>Events.load(project),upgrade)
+  assert.throws(()=>Events.database(project),upgrade)
+  assert.throws(()=>db.save(),upgrade)
+  assert.throws(()=>Events.save(project,events),upgrade)
+  assert.throws(()=>Events.beforePlay(project),upgrade)
+  assert.equal(fs.existsSync(missing),false)
+})
 
 test('database add, duplicate, remove, discard and reopen keep independent records',t=>{
   const {project,file,db} = fixture(t)
   assert.equal(db.changed(),false)
-  assert.equal(fs.existsSync(file),false)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)),require('../../app/assets/database-v1.json'))
   assert.throws(()=>db.remove('actors',db.rows('actors')[0]),/至少/)
   const skill = db.add('skills')
   const actor = db.add('actors')
@@ -112,7 +127,7 @@ test('failed replacement preserves the previous file, removes the temporary file
   assert.throws(()=>db.save(),/write denied/)
   failure.mock.restore()
   assert.equal(db.changed(),true)
-  assert.deepEqual(fs.readdirSync(path.dirname(file)),['database.json'])
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(),['database.json','events.json'])
   assert.equal(fs.readFileSync(file,'utf8'),before)
   db.save()
   assert.equal(db.changed(),false)

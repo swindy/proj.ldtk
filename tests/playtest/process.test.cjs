@@ -13,7 +13,7 @@ test('process ownership, duplicate starts, missing exe, unexpected exit',async t
   const project = path.join(dir,'test.ldtk')
   const req = {project,iid:'a',level:'b'}
   fs.writeFileSync(exe,'')
-  fs.writeFileSync(project,JSON.stringify({iid:'a',levels:[{identifier:'b'}]}))
+  require('../../app/assets/project-storage.cjs').importProject(project,project,JSON.stringify({iid:'a',levels:[{iid:'b',identifier:'b',layerInstances:[]}]}))
   settings(dir,'a',project).set(exe,dir)
   const children = []
   const manager = new PlaytestProcess(dir,(program,[flag,file])=>{

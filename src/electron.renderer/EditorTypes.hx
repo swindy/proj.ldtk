@@ -217,11 +217,6 @@ enum TilePickerDisplayMode {
 	ShowPixelData;
 }
 
-typedef FileSavingData = {
-	var projectJsonStr: String;
-	var externLevels: Array<{ jsonStr:String, relPath:String, id:String }>;
-}
-
 enum LevelError {
 	NoError;
 	InvalidEntityTag(ei:data.inst.EntityInstance);

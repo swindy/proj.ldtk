@@ -34,7 +34,7 @@ test('LDtk editor samples retain serialized field data, references and layer con
   for (const name of ['Test_file_for_API_showing_all_features.ldtk', 'SeparateLevelFiles.ldtk']) {
     const original = path.join(samples, name)
     const source = JSON.parse(fs.readFileSync(original))
-    roundTrip(collect(original), (reader, project) => {
+    roundTrip(collect(original,{newProject:true}), (reader, project) => {
       assert.deepEqual(project.defs, source.defs)
       assert.deepEqual(project.toc, source.toc)
       assert.equal(project.levels.length, source.levels.length)
@@ -64,7 +64,7 @@ test('inline projects split levels by IID for multiple worlds without touching o
   }))
   const project = {worlds, levels:[], defs:{}, externalLevels:false}
   write('source.ldtk', project)
-  roundTrip(collect(file('source.ldtk')), (reader, output) => {
+  roundTrip(collect(file('source.ldtk'),{newProject:true}), (reader, output) => {
     assert.equal(output.externalLevels, true)
     for (const world of output.worlds) {
       const [header] = world.levels
@@ -76,7 +76,7 @@ test('inline projects split levels by IID for multiple worlds without touching o
     }
   })
   assert.deepEqual(JSON.parse(fs.readFileSync(file('source.ldtk'))), project)
-  roundTrip(collect(file('new.ldtk'), {projectJson:'{"levels":[]}'}))
+  roundTrip(collect(file('new.ldtk'), {newProject:true,projectJson:'{"levels":[]}'}))
   assert.equal(fs.existsSync(file('new.ldtk')), false)
 })
 
@@ -104,7 +104,7 @@ test('all project references survive moving and importing shared files, includin
       fieldInstances:[{__type:'FilePath', __value:bg, realEditorValues:[value(bg)]}]}]
   }
   roundTrip(collect(file('stage/map.ldtk'), {
-    sourceDir:file('src'), projectJson:JSON.stringify(project)
+    newProject:true,sourceDir:file('src'), projectJson:JSON.stringify(project)
   }), (reader, output) => {
     const [header] = output.levels
     const level = JSON.parse(reader.read(header.externalRelPath))
@@ -138,9 +138,9 @@ test('staged level wins over source, inline edits win over stale external paths'
   const check = expected => reader => {
     assert.equal(JSON.parse(reader.read(rel)).layerInstances[0].origin, expected)
   }
-  roundTrip(collect(file('stage/map.ldtk'), {sourceDir:file('src')}), check('stage'))
+  roundTrip(collect(file('stage/map.ldtk'), {newProject:true,sourceDir:file('src')}), check('stage'))
   header.layerInstances = [{origin:'edited'}]
-  roundTrip(collect(file('stage/map.ldtk'), {projectJson:JSON.stringify(project)}), check('edited'))
+  roundTrip(collect(file('stage/map.ldtk'), {newProject:true,projectJson:JSON.stringify(project)}), check('edited'))
 })
 
 test('level bodies are requested individually and duplicate levels receive independent backing names', t => {
@@ -150,6 +150,8 @@ test('level bodies are requested individually and duplicate levels receive indep
     {iid:'a',identifier:'First',layerInstances:[]},
     {iid:'b',identifier:'Second',layerInstances:[]}
   ]})
+  write('game/database.json',{version:1})
+  write('game/events.json',{version:1,events:[],bindings:{}})
   const {entries,manifest} = collect(source)
   entries.set('levels/b.ldtkl',JSON.stringify({iid:'wrong',identifier:'Second',layerInstances:[]}))
   const filename = file('lazy.ldtk')
@@ -179,10 +181,11 @@ test('level bodies are requested individually and duplicate levels receive indep
 
 test('atlas names are checked without image reads, including a path supplied only by a layer', t => {
   const {file, write, roundTrip} = fixture(t)
-  const definitions = ['atlas/tiles.png','shared.png']
-  const images = [...definitions,'atlas/layer.png','atlas/actors.png','atlas/portraits.png']
+  const definitions = ['atlas/tiles.png','shared.png','atlas/actors.png','atlas/portraits.png']
+  const images = [...definitions,'atlas/layer.png']
   for (const name of images) write('src/'+name,name.repeat(100))
   write('src/game/database.json',{animations:[{asset:'shared.png'}]})
+  write('src/game/events.json',{version:1,events:[],bindings:{}})
   const project = {
     defs:{tilesets:definitions.map(relPath=>({relPath}))},
     levels:[{iid:'town',layerInstances:[{__tilesetRelPath:'atlas/layer.png'}]}]
@@ -200,21 +203,23 @@ test('atlas names are checked without image reads, including a path supplied onl
       return read(name)
     }
     const previous = openArchive(reader,name=>materialized.push(name))
-    assert.deepEqual(materialized,['game/database.json','shared.png'])
+    assert.deepEqual(materialized,['game/events.json','game/database.json','shared.png'])
     assert.equal(previous.atlasNames.has('atlas/layer.png'),false)
     project.levels[0] = previous.readLevel('town')
-    assert.deepEqual(materialized,['game/database.json','shared.png'])
+    assert.deepEqual(materialized,['game/events.json','game/database.json','shared.png'])
     assert.deepEqual(previous.atlasNames,new Set(images))
     // No working images exist. Rebuilding the level must reuse its atlas.
+    for (const name of ['game/events.json','game/database.json'])
+      write('work/'+name,reader.read(name).toString())
     roundTrip(collect(file('work/map.ldtk'),{previous,projectJson:JSON.stringify(project)}),saved=>{
       for (const name of images) assert.equal(saved.read(name).toString(),name.repeat(100))
     })
   } finally {reader.close()}
 })
 
-test('optional RPG and baked data copied without unrelated settings, backups or tools', t => {
+test('RPG and baked data copied without unrelated settings, backups or tools', t => {
   const {file, write, roundTrip} = fixture(t)
-  write('map.ldtk', {levels:[]})
+  write('map.ldtk', {levels:[],defs:{tilesets:[{relPath:'atlas/actors.png'},{relPath:'atlas/portraits.png'}]}})
   write('game/database.json', {animations:[{asset:'fx/a.png'}], items:[{id:'potion'}]})
   const include = ['game/events.json', 'game/fx/a.png', 'atlas/actors.png', 'atlas/portraits.png',
     'baked/ldtk/ldtk-bundle.json', 'baked/ldtk/pool.bin', 'baked/place_127/manifest.json']
@@ -234,7 +239,7 @@ test('optional RPG and baked data copied without unrelated settings, backups or 
 
 test('missing resources, mismatched levels and package references outside the archive fail clearly', t => {
   const {file, write, roundTrip} = fixture(t)
-  const save = project => collect(file('new.ldtk'), {projectJson:JSON.stringify(project)})
+  const save = project => collect(file('new.ldtk'), {newProject:true,projectJson:JSON.stringify(project)})
   assert.throws(() => save({defs:{tilesets:[{relPath:'absent.png'}]}}), /absent\.png/)
   const header = {iid:'a', externalRelPath:'Town.ldtkl'}
   assert.throws(() => save({levels:[header]}), /Town\.ldtkl/)

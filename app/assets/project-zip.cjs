@@ -71,11 +71,16 @@ function validateTree() {
   }
 }
 
-function validateManifest(manifest, entries) {
-  check(['ldtk-zip', 'ldtk-zip-prototype'].includes(manifest?.format) && manifest.version === 1,
-    'unsupported manifest')
+const upgradeHint = '请先运行 node tools/upgrade-ldtk.cjs 旧工程.ldtk 新工程.ldtk'
+function validateManifest(manifest, entries, legacy = false) {
+  check((manifest?.format === 'ldtk-zip' || (legacy && manifest?.format === 'ldtk-zip-prototype')) &&
+    manifest.version === 1, 'unsupported manifest · ' + upgradeHint)
   check(typeof manifest.project === 'string' && /^[^/]+\.ldtk$/i.test(manifest.project) &&
     entries.has(manifest.project), 'missing or invalid project entry')
+  if (!legacy) {
+    const missing = ['game/database.json','game/events.json'].filter(name=>!entries.has(name))
+    check(!missing.length, '工程缺少 ' + missing.join('、') + ' · ' + upgradeHint)
+  }
 }
 
 function isZip(file) {
@@ -148,10 +153,16 @@ function readDirectory(fd) {
 }
 
 function open(file) {
+  check(isZip(file), '仅支持 ZIP 单文件工程 · ' + upgradeHint)
   return openSnapshot({file:path.resolve(file)})
 }
 
-function openSnapshot(location) {
+// Only the standalone upgrader may inspect an older manifest or missing game files.
+function openLegacy(file) {
+  return openSnapshot({file:path.resolve(file)},true)
+}
+
+function openSnapshot(location, legacy = false) {
   // A persistent read handle blocks atomic replacement on Windows. Pin the
   // directory to one file revision and only hold an fd during synchronous I/O.
   let closed = false, revision
@@ -236,7 +247,7 @@ function openSnapshot(location) {
       return length === bytes.length && crc === crc32(bytes) ? raw(name) : value
     }
     const manifest = JSON.parse(readAtEntry(fd,'manifest.json').toString('utf8'))
-    validateManifest(manifest, entries)
+    validateManifest(manifest, entries, legacy)
     return {project:manifest.project, manifest, revision, names:() => Array.from(entries.keys()),
       info, read, raw, reuse, close:()=>{ closed = true }}
   })
@@ -341,4 +352,4 @@ function pack(file, entries, manifest, prepare) {
   }
 }
 
-module.exports = {isZip, open, pack}
+module.exports = {isZip, open, openLegacy, pack}

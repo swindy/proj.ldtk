@@ -2,17 +2,20 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
 const {MapEvents:{session,previews},Events:api,hasDraft}=require('./rpg-haxe.cjs')
+const {missingGameData}=require('../../app/assets/project-resources.cjs')
 
-function setup(rows=[]){
+function setup(t,rows=[]){
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'map-events-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
   const p=path.join(dir,'map.ldtk')
+  fs.mkdirSync(path.join(dir,'game'))
+  for(const [name,bytes] of missingGameData(new Set())) fs.writeFileSync(path.join(dir,name),bytes)
   fs.writeFileSync(p,JSON.stringify({levels:[{layerInstances:[{entityInstances:rows}]}]}))
   return {path:p,rows,settingsDir:dir,level:'Town',levelIid:'town',projectIid:'game',iid:'first',x:3,y:4}
 }
 
 test('event drafts defer actor reads, never import files, and preserve graphic IDs without an atlas',async t=>{
-  const o=setup()
-  t.after(()=>fs.rmSync(o.settingsDir,{recursive:true,force:true}))
+  const o=setup(t)
   const calls=[]
   o.atlas=()=>assert.fail('drafts should not open an atlas')
   o.persist=async(...args)=>calls.push(args)
@@ -25,17 +28,18 @@ test('event drafts defer actor reads, never import files, and preserve graphic I
   assert.deepEqual(previews(o.path).first,{tile:106,flip:true})
 })
 
-test('placement is staged, failed project save can be retried and apply is idempotent',async()=>{
-  const o=setup()
+test('placement is staged, failed project save can be retried and apply is idempotent',async t=>{
+  const o=setup(t)
   const calls=[]
   o.persist=async(iid,action)=>{
     calls.push([iid,action])
     if(calls.length===1)throw Error('disk full')
   }
   const model=session(o)
-  assert.ok(!fs.existsSync(path.join(o.settingsDir,'game')))
+  const original=fs.readFileSync(api.file(o.path))
   await assert.rejects(model.save(model.event),/disk full/)
-  assert.deepEqual(fs.readdirSync(path.join(o.settingsDir,'game')),[])
+  assert.deepEqual(fs.readdirSync(path.join(o.settingsDir,'game')).sort(),['database.json','events.json'])
+  assert.deepEqual(fs.readFileSync(api.file(o.path)),original)
   assert.ok(!hasDraft(o.path))
   await model.save(model.event)
   const event={...model.event,name:'test'}
@@ -46,8 +50,8 @@ test('placement is staged, failed project save can be retried and apply is idemp
   assert.deepEqual(calls.map(c=>c[1]),['create','create','update','remove'])
 })
 
-test('shared events are detached locally and removing a binding does not remove an NPC',async()=>{
-  const o=setup(['first','second'].map(iid=>({iid,__identifier:'NPC'})))
+test('shared events are detached locally and removing a binding does not remove an NPC',async t=>{
+  const o=setup(t,['first','second'].map(iid=>({iid,__identifier:'NPC'})))
   const event={version:1,id:'town',pages:[{conditions:[],commands:[],trigger:'ActionButton'}]}
   api.save(o.path,{version:1,events:[event],bindings:{first:'town',second:'town'}})
   o.persist=async(iid,action)=>assert.equal(action,'update')
@@ -59,8 +63,8 @@ test('shared events are detached locally and removing a binding does not remove 
   assert.deepEqual(api.load(o.path),{version:1,events:[event],bindings:{second:'town'}})
 })
 
-test('invalid page and stale external edits do not change the project',async()=>{
-  const o=setup()
+test('invalid page and stale external edits do not change the project',async t=>{
+  const o=setup(t)
   o.persist=async()=>assert.fail('must not touch project')
   const model=session(o)
   for(const extra of [
@@ -73,8 +77,8 @@ test('invalid page and stale external edits do not change the project',async()=>
   await assert.rejects(model.save(model.event),/已更新/)
 })
 
-test('a graphic on a subsequent event page supplies the mirrored map preview',()=>{
-  const o=setup([{iid:'first',__identifier:'MapEvent'}])
+test('a graphic on a subsequent event page supplies the mirrored map preview',t=>{
+  const o=setup(t,[{iid:'first',__identifier:'MapEvent'}])
   const page={trigger:'ActionButton',conditions:[],commands:[]}
   const event={version:1,id:'town',pages:[page,{...page,graphic:{characterId:17,direction:'left'}}]}
   api.save(o.path,{version:1,events:[event],bindings:{first:'town'}})
@@ -82,8 +86,7 @@ test('a graphic on a subsequent event page supplies the mirrored map preview',()
 })
 
 test('failed final event-file replacement retains the staged IID and retries as an update',async t=>{
-  const o=setup(), calls=[]
-  t.after(()=>fs.rmSync(o.settingsDir,{recursive:true,force:true}))
+  const o=setup(t), calls=[]
   o.persist=async(iid,action)=>{
     calls.push(action)
     const layer={entityInstances:[{iid,__identifier:'MapEvent'}]}
@@ -98,7 +101,8 @@ test('failed final event-file replacement retains the staged IID and retries as 
   await assert.rejects(model.save(model.event),/locked/)
   failure.mock.restore()
   assert.equal(hasDraft(o.path),true)
-  assert.deepEqual(fs.readdirSync(path.dirname(api.file(o.path))),[])
+  assert.deepEqual(fs.readdirSync(path.dirname(api.file(o.path))).sort(),['database.json','events.json'])
+  assert.deepEqual(api.load(o.path),{version:1,events:[],bindings:{}})
   await model.save(model.event)
   assert.deepEqual(calls,['create','update'])
   assert.equal(hasDraft(o.path),false)

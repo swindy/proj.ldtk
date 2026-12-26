@@ -46,18 +46,6 @@
 		<a href="https://ldtk.io/go/simple">Learn more about this format</a>
 	</dd>
 
-	<dt>
-		<label for="externalLevels">Save levels to separate files</label>
-		<info>
-			Enable this to separate the main project file (containing settings, definitions etc.) from the level files (one file per level, stored in a sub-folder).
-			Saving times are also faster with separate levels enabled because unmodified data is cached and not re-wrote.
-		</info>
-	</dt>
-	<dd>
-		<input type="checkbox" id="externalLevels"/>
-		<div class="locate"></div>
-	</dd>
-
 	<dt class="notSimplified">
 		<label for="png">Export as PNG</label>
 		<info>This option allows you to export 'flattened' PNG screenshots of the levels in addition to the JSON data, every time you save the project.</info>
@@ -99,18 +87,6 @@
 
 
 	<dt class="full"> <h3>Project settings</h3> </dt>
-
-	<dt>
-		<label for="useAppExtension">Use .::ext:: extension</label>
-		<info>
-			If checked, the project file will use the official extension ".::ext::" instead of the standard ".json".
-			This setting is recommended for proper file identification and association on your system.
-		</info>
-	</dt>
-	<dd>
-		<input type="checkbox" name="useAppExtension" id="useAppExtension"/>
-		<span>(recommended)</span>
-	</dd>
 
 	<dt>
 		<label for="backup">Backup on save</label>

@@ -2,7 +2,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const {settings} = require('./playtest.cjs')
-const storage = require('./project-storage.cjs')
+const resources = require('./project-resources.cjs')
 const zip = require('./project-zip.cjs')
 
 function isolate(json) {
@@ -57,55 +57,38 @@ function cacheFixture(request,dir,atlas=false) {
 
 // CLI always saves an isolated copy, never the input project.
 function fixture(request,dir) {
-  const original = fs.realpathSync.native(request.project)
-  const packed = storage.isZip(original)
-  const source = packed ? fs.realpathSync.native(storage.exportJson(original,dir)) : original
-  const root = path.dirname(source)
-  const json = JSON.parse(fs.readFileSync(source,'utf8'))
-  const levels = [...(json.levels || []), ...(json.worlds || []).flatMap(w => w.levels || [])]
-  const target = levels.find(l=>l.identifier===request.level)
-  if (!target) throw Error('Unknown level: '+request.level)
-  const scoped = rel => {
-    const full = fs.realpathSync.native(path.resolve(root,rel))
-    const relative = path.relative(root,full)
-    if (path.isAbsolute(relative) || relative.split(path.sep)[0]==='..') throw Error('Outside project: '+rel)
-    return full
-  }
-  const entities=new Set()
-  const refs=[]
-  const maps=packed ? root : path.join(dir,'maps')
-  fs.mkdirSync(maps,{recursive:true})
-  function copy(rel) {
-    if (!rel) return
-    const from=scoped(rel)
-    const to=path.join(maps,path.relative(root,from))
-    fs.mkdirSync(path.dirname(to),{recursive:true})
-    if (from!==to) fs.copyFileSync(from,to)
-  }
-  if(fs.existsSync(path.join(root,'game/database.json'))) copy('game/database.json')
-  if(fs.existsSync(path.join(root,'game/events.json'))) copy('game/events.json')
-  for (const ts of json.defs.tilesets) copy(ts.relPath)
-  for (const level of levels) {
-    if(level.externalRelPath) copy(level.externalRelPath)
-    const actual=level.externalRelPath ? JSON.parse(fs.readFileSync(scoped(level.externalRelPath))) : level
-    if (actual.iid!==level.iid) throw Error('Level IID mismatch: '+level.identifier)
-    for (const layer of actual.layerInstances) {
-      for (const entity of layer.entityInstances || []) {
-        if(entities.has(entity.iid)) throw Error('Duplicate entity: '+entity.iid)
-        entities.add(entity.iid)
-        for (const field of entity.fieldInstances || []) {
-          if(field.__type.includes('EntityRef'))
-            for(const ref of [field.__value].flat()) if(ref) refs.push(ref.entityIid)
+  const archive = zip.open(fs.realpathSync.native(request.project))
+  try {
+    const snapshot = resources.openArchive(archive)
+    const json = JSON.parse(snapshot.main)
+    const target = [...snapshot.headers.values()].find(l=>l.identifier===request.level)
+    if (!target) throw Error('Unknown level: '+request.level)
+    const entities=new Set(), refs=[]
+    for (const iid of snapshot.headers.keys()) {
+      const actual=snapshot.readLevel(iid)
+      for (const layer of actual.layerInstances) {
+        for (const entity of layer.entityInstances || []) {
+          if(entities.has(entity.iid)) throw Error('Duplicate entity: '+entity.iid)
+          entities.add(entity.iid)
+          for (const field of entity.fieldInstances || []) {
+            if(field.__type.includes('EntityRef'))
+              for(const ref of [field.__value].flat()) if(ref) refs.push(ref.entityIid)
+          }
         }
       }
     }
-  }
-  for(const id of refs) if(!entities.has(id)) throw Error('Missing entity: '+id)
-  isolate(json)
-  const project=packed ? path.join(dir,'fixture.ldtk') : path.join(maps,path.basename(source))
-  if (packed) storage.convert(source,project,JSON.stringify(json))
-  else fs.writeFileSync(project,JSON.stringify(json))
-  return {project,iid:json.iid,level:target.identifier,levelIid:target.iid}
+    for(const id of refs) if(!entities.has(id)) throw Error('Missing entity: '+id)
+    isolate(json)
+    const project=path.join(dir,'fixture.ldtk')
+    const entries=new Map()
+    for (const name of archive.names()) {
+      if (name==='manifest.json' || name===archive.project) continue
+      entries.set(name,archive.raw(name))
+    }
+    entries.set(archive.project,JSON.stringify(json))
+    zip.pack(project,entries,archive.manifest)
+    return {project,iid:json.iid,level:target.identifier,levelIid:target.iid}
+  } finally { archive.close() }
 }
 
 function install(app,ipc,argv,timeout=60000) {

@@ -74,7 +74,7 @@ app.on('browser-window-created',(_,win)=>{
       await closed()
       assert.equal(await js(element('.mapEventMode')+'.getAttribute("aria-pressed")'),'true')
       assert.deepEqual(fs.readFileSync(project),original)
-      assert.equal(saved(),null)
+      assert.deepEqual(saved(),{version:1,events:[],bindings:{}})
       await mapClick()
       const location=await js(element('.me-location')+'.textContent')
       const grid=location.match(/\((\d+), (\d+)\)/).slice(1).map(Number)

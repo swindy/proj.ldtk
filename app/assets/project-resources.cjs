@@ -6,7 +6,17 @@ const {createHash} = require('node:crypto')
 const entities = require('./project-entities.cjs')
 const atlases = require('./project-atlases.cjs')
 
-const sidecars = ['game/events.json','game/database.json']
+// events-v1.json describes the command protocol. A new project needs an
+// empty event library, not the protocol or another project's sample events.
+const gameFiles = new Map([
+  ['game/events.json', () => Buffer.from(JSON.stringify({version:1,events:[],bindings:{}},null,2) + '\n')],
+  ['game/database.json', () => fs.readFileSync(path.join(__dirname,'database-v1.json'))]
+])
+
+function* missingGameData(existing) {
+  for (const [name,create] of gameFiles)
+    if (!existing?.has(name)) yield [name,create()]
+}
 
 function json(bytes, name) {
   try {
@@ -52,7 +62,7 @@ function projectPaths(project, resource, atlas = resource) {
 
   for (const ts of defs.tilesets || []) {
     if (ts.relPath) ts.relPath = atlas(ts.relPath)
-    if (ts.path) ts.path = atlas(ts.path) // legacy equivalent
+    else if (ts.path) throw Error('旧版图集路径，请先运行 tools/upgrade-ldtk.cjs')
   }
   for (const def of [...(defs.externalEnums || []), ...(defs.enums || [])])
     if (def.externalRelPath) def.externalRelPath = resource(def.externalRelPath)
@@ -117,10 +127,8 @@ function openArchive(zip, materialize = () => {}) {
     atlasNames.add(name)
     return name
   }
-  let main = zip.read(requireEntry(zip.project))
+  const main = zip.read(requireEntry(zip.project))
   const project = json(main, zip.project)
-  if (!zip.manifest?.rpgTilesets && atlases.adoptLegacy(project,name=>names.has(name)))
-    main = Buffer.from(JSON.stringify(project))
   // Atlas paths are validated now, but a layer referencing a tileset doesn't
   // require image pixels until the renderer or another consumer asks for them.
   const visit = projectPaths(project, resource, atlas)
@@ -140,8 +148,8 @@ function openArchive(zip, materialize = () => {}) {
       checkLevel(header, header)
     }
   }
-  for (const name of sidecars) if (names.has(name)) resource(name)
-  if (names.has('game/database.json')) animations(zip.read('game/database.json'), resource)
+  for (const name of gameFiles.keys()) resource(name)
+  animations(zip.read('game/database.json'), resource)
   for (const key of ['hd2d', 'tilemap'])
     if (zip.manifest?.[key]) requireEntry(zip.manifest[key])
   const index = entities.open(zip)
@@ -218,9 +226,6 @@ function collect(projectPath, options = {}) {
     return rel
   }
 
-  // Only converting an old project can adopt a local companion file. A mounted
-  // ZIP is self-contained and must not discover siblings on the host machine.
-  if (!previous) atlases.adoptLegacy(project,name=>locate(name))
   const visit = projectPaths(project, resource)
   for (const header of levels(project)) {
     const iid = header.iid ?? header.identifier
@@ -271,9 +276,14 @@ function collect(projectPath, options = {}) {
 
   // Sidecars owned by the RPG editor. Do not archive the whole parent directory
   // (it can contain unrelated projects, machine settings and LDtk backups).
-  for (const name of sidecars) {
-    const match = locate(name)
-    if (match) resource(name, match)
+  if (options.newProject) {
+    for (const [name,data] of missingGameData(entries)) add(name,data)
+  } else {
+    for (const name of gameFiles.keys()) {
+      const match = locate(name)
+      if (match) resource(name, match)
+      else if (!options.upgrade) throw Error('工程缺少 ' + name + '，请重新打开工程或运行 tools/upgrade-ldtk.cjs')
+    }
   }
   const db = 'game/database.json'
   if (entries.has(db))
@@ -312,4 +322,4 @@ function collect(projectPath, options = {}) {
   return {entries, manifest, main, copied, written}
 }
 
-module.exports = {collect, openArchive, validateArchive}
+module.exports = {collect, openArchive, validateArchive, missingGameData}

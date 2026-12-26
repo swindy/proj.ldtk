@@ -7,6 +7,7 @@ const zlib = require('node:zlib')
 const {randomBytes} = require('node:crypto')
 const zip = require('../../app/assets/project-zip.cjs')
 
+const {missingGameData} = require('../../app/assets/project-resources.cjs')
 const manifest = {format:'ldtk-zip', version:1, project:'project.ldtk'}
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '工程 zip-'))
@@ -19,11 +20,11 @@ function entries() {
     ['project.ldtk', JSON.stringify({externalLevels:true, levels:[{externalRelPath:'levels/村庄.ldtkl'}]})],
     ['levels/村庄.ldtkl', JSON.stringify({identifier:'place_127', tiles:Array(500).fill(123)})],
     ['atlas/actors.png', Buffer.from([0x89,80,78,71,0,1,2,3])],
-    ['game/empty', '']
+    ...missingGameData(),['game/empty', '']
   ])
 }
 
-test('JSON fallback and UTF-8 STORE/DEFLATE round trip, including replacement', t => {
+test('JSON detection and UTF-8 STORE/DEFLATE round trip, including replacement', t => {
   const file = fixture(t)
   assert.equal(zip.isZip(file), false)
   fs.writeFileSync(file, '{"levels":[]}')
@@ -43,8 +44,9 @@ test('JSON fallback and UTF-8 STORE/DEFLATE round trip, including replacement', 
   }
   assert.throws(() => archive.read('project.ldtk'), /unavailable/)
   assert.ok(fs.statSync(file).size < data.get('levels/村庄.ldtkl').length)
-  zip.pack(file, new Map([['地图.ldtk', '{}']]),
-    {...manifest, project:'地图.ldtk', format:'ldtk-zip-prototype'})
+  assert.throws(()=>zip.pack(file,data,{...manifest,format:'ldtk-zip-prototype'}),/upgrade-ldtk/)
+  assert.throws(()=>zip.pack(file,new Map([[manifest.project,'{}']]),manifest),/game\/database\.json/)
+  zip.pack(file, new Map([...missingGameData(),['地图.ldtk', '{}']]),{...manifest,project:'地图.ldtk'})
   const again = zip.open(file)
   try {
     assert.equal(again.read(again.project).toString(), '{}')
@@ -149,6 +151,7 @@ test('same-path incremental save copies large unchanged entries without decoding
   assert.equal(source.info(image).method, 0)
   assert.throws(() => source.info('missing'), /unavailable/)
   const next = new Map([
+    ...['game/database.json','game/events.json'].map(name=>[name,source.raw(name)]),
     [source.project, source.raw(source.project)],
     [level, source.raw(level)],
     [image, source.reuse(image, data.get(image))],
@@ -194,7 +197,7 @@ test('reuse distinguishes equal-length edits and copies UTF-8 content across arc
   const src = zip.open(file)
   try {
     assert.equal(src.reuse('text','乙'),'乙')
-    const next = new Map([['project.ldtk',src.raw('project.ldtk')], ['text','乙'],
+    const next = new Map([...missingGameData(),['project.ldtk',src.raw('project.ldtk')], ['text','乙'],
       ['original',src.reuse('text','甲')], ['empty',src.raw('game/empty')]])
     zip.pack(dest,next,manifest)
   } finally { src.close() }

@@ -19,9 +19,8 @@ typedef EditorArchive = {
 
 @:jsRequire("./project-storage.cjs")
 extern class ProjectStorage {
-	static function isZip(path:String):Bool;
 	static function readMain(path:String):String;
 	static function create(?file:String):EditorArchive;
-	static function convert(source:String, target:String, projectJson:String):Void;
+	static function importProject(source:String, target:String, projectJson:String):Void;
 	static function exportJson(file:String, parent:String):String;
 }

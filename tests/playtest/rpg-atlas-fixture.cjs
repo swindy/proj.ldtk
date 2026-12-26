@@ -2,6 +2,7 @@ const fs=require('node:fs')
 const path=require('node:path')
 const assert=require('node:assert/strict')
 const zip=require('../../app/assets/project-zip.cjs')
+const {missingGameData}=require('../../app/assets/project-resources.cjs')
 
 // Repackage just one level, with non-canonical image paths. The source is never modified.
 module.exports=function fixture(runtime,project,missing=false) {
@@ -16,7 +17,7 @@ module.exports=function fixture(runtime,project,missing=false) {
     data.levels=[selected]
     data.backupOnSave=false
     data.customCommands=[]
-    const entries=new Map([[selected.externalRelPath,source.raw(selected.externalRelPath)]])
+    const entries=new Map([...missingGameData(new Set()),[selected.externalRelPath,source.raw(selected.externalRelPath)]])
     for(const td of data.defs.tilesets) {
       if(!td.relPath)continue
       const rel=td.relPath

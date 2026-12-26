@@ -149,19 +149,12 @@ class EditProject extends ui.modal.Panel {
 		// The local playtest controls are bound once, outside this refresh.
 		var jForms = jContent.find("dl.form:not(.runtimeForm)");
 		jForms.off().find("*").off();
-		var packed = project.archive!=null;
-		jForms.find(".storageFormat").text(packed ? "ZIP 工程包 (.ldtk)" : "标准 JSON 工程");
-		jForms.find(".storageHint").text(packed
-			? "关卡和工程资源保存在同一个文件中。导出时会在所选目录下新建文件夹。"
-			: "直接保存会保留原格式。另存为 .ldtk 可将关卡和资源一起打包。");
+		jForms.find(".storageFormat").text("ZIP 工程包 (.ldtk)");
+		jForms.find(".storageHint").text("关卡、图集、数据库和事件保存在同一个文件中。导出的标准 JSON 需用升级脚本转换后才能在此打开。");
 		var copy = jForms.find(".storageCopy");
-		copy.text(packed ? "导出标准 JSON 工程…" : "另存为 ZIP 工程…");
+		copy.text("导出标准 JSON 工程…");
 		if( project.isBackup() ) copy.hide();
 		else copy.click(_->{
-			if( !packed ) {
-				editor.onSave(true);
-				return;
-			}
 			dn.js.ElectronDialogs.openDir(project.getProjectDir(), dir->{
 				editor.onSave(false, null, ()->{
 					try {
@@ -173,33 +166,11 @@ class EditProject extends ui.modal.Panel {
 				});
 			});
 		});
-		if( packed ) {
-			jForms.find('[for="externalLevels"],[for="useAppExtension"],#externalLevels,#useAppExtension').parent().hide();
-		}
-
 		// Simplified format adjustments
 		if( project.simplifiedExport )
 			jForms.find(".notSimplified").hide();
 		else
 			jForms.find(".notSimplified").show();
-
-		// File extension
-		var ext = project.filePath.extension;
-		var usesAppDefault = ext==Const.FILE_EXTENSION;
-		var i = Input.linkToHtmlInput( usesAppDefault, jForms.find("[name=useAppExtension]") );
-		i.onValueChange = (v)->{
-			var old = project.filePath.full;
-			var fp = project.filePath.clone();
-			fp.extension = v ? Const.FILE_EXTENSION : "json";
-			if( NT.fileExists(old) && NT.renameFile(old, fp.full) ) {
-				App.ME.renameRecentProject(old, fp.full);
-				project.filePath.parseFilePath(fp.full);
-				N.success(L.t._("Changed file extension to ::ext::", { ext:fp.extWithDot }));
-			}
-			else {
-				N.error(L.t._("Couldn't rename project file!"));
-			}
-		}
 
 		// Backups
 		var i = Input.linkToHtmlInput( project.backupOnSave, jForms.find("#backup") );
@@ -281,17 +252,6 @@ class EditProject extends ui.modal.Panel {
 					? JsTools.makeLocateLink(project.getAbsExternalFilesDir()+"/simplified", false)
 					: JsTools.makeLocateLink(project.filePath.full, true)
 			);
-
-		// External level files
-		var i = Input.linkToHtmlInput( project.externalLevels, jForms.find("#externalLevels") );
-		i.linkEvent(ProjectSettingsChanged);
-		i.onValueChange = (v)->{
-			editor.invalidateAllLevelsCache();
-			recommendSaving();
-		}
-		var jLocate = jForms.find("#externalLevels").siblings(".locate").empty();
-		if( !packed && project.externalLevels )
-			jLocate.append( JsTools.makeLocateLink(project.getAbsExternalFilesDir(), false) );
 
 		// Image export
 		var jImgExport = jForms.find(".imageExportMode");

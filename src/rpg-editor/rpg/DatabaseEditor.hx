@@ -156,7 +156,7 @@ class DatabaseEditor {
 			case "enemies","troops": "敌人和敌群共用记录，分别编辑能力和编队奖励";
 			case "events": "公共事件在事件库中单独保存";
 			case "tilesets": "图块集由 LDtk 工程管理";
-			case "items","skills","shops": "应用到工程目录下的 game/database.json";
+			case "items","skills","shops": "应用到工程中的 game/database.json";
 			case "system": "试玩读取队伍、金币和战斗随机种子";
 			default: "仅保存编辑器数据，当前试玩暂未使用";
 		};

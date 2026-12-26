@@ -249,21 +249,12 @@ class App extends dn.Process {
 				LOG.add("BOOT", "Fixed path argument: "+path.full);
 			}
 
-			var levelIndex : Null<Int> = null;
-			if( path!=null && path.extension==Const.LEVEL_EXTENSION ) {
-				var indexReg = ~/0*([0-9]+)-.*/gi;
-				if( indexReg.match(path.fileName) )
-					levelIndex = Std.parseInt( indexReg.matched(1) );
-				var dir = path.getLastDirectory();
-				path.removeLastDirectory();
-				path.fileWithExt = dir+"."+Const.FILE_EXTENSION;
-			}
-			LOG.add("BOOT", 'Start args: path=$path levelIndex=$levelIndex');
+			LOG.add("BOOT", 'Start args: path=$path');
 
 			// Load page
 			if( path!=null ) {
 				LOG.add("BOOT", 'Loading project from args (${path.full})...');
-				loadProject(path.full, levelIndex);
+				loadProject(path.full);
 			}
 			else if( settings.v.openLastProject && settings.v.lastProject!=null && NT.fileExists(settings.v.lastProject.filePath) ) {
 				var path = settings.v.lastProject.filePath;

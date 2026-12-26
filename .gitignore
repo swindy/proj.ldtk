@@ -18,6 +18,7 @@ app/settings
 app/redist
 app/node_modules
 app/buildAssets/release-notes.md
+app/extraFiles/packedSamples/
 app/assets/main.js
 app/assets/main.js.map
 app/assets/css/app.css

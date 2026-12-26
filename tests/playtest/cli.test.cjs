@@ -9,7 +9,7 @@ for(const cancel of [true,false]) test(cancel?'cancelled save':'editor timeout',
   cleanup(dir)
   const project=path.join(dir,'map.ldtk')
   const request=path.join(dir,'request.json')
-  fs.writeFileSync(project,JSON.stringify({iid:'a',defs:{tilesets:[]},levels:[{identifier:'b',layerInstances:[]}]}))
+  require('../../app/assets/project-storage.cjs').importProject(project,project,JSON.stringify({iid:'a',defs:{tilesets:[]},levels:[{iid:'b',identifier:'b',layerInstances:[]}]}))
   fs.writeFileSync(request,JSON.stringify({version:1,session:'s',project,level:'b'}))
   const code=await new Promise(exit=>{
     const ipc={on(){},handle(_,cb){if(cancel)cb(null,{status:'cancelled'})}}

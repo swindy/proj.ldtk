@@ -7,13 +7,11 @@ const {roles,register} = require('../app/assets/project-atlases.cjs')
 
 function importAtlases(file, actors, portraits, backup) {
   const original = fs.readFileSync(file)
-  const archive = zip.isZip(file) ? zip.open(file) : null
+  const archive = zip.open(file)
   try {
-    const {entries,manifest} = archive ? {
-      entries:new Map(archive.names().filter(n=>n!=='manifest.json').map(n=>[n,archive.raw(n)])),
-      manifest:{...archive.manifest}
-    } : resources.collect(file)
-    const read = name=>archive ? archive.read(name) : entries.get(name)
+    const entries = new Map(archive.names().filter(n=>n!=='manifest.json').map(n=>[n,archive.raw(n)]))
+    const manifest = {...archive.manifest}
+    const read = name=>archive.read(name)
     const project = JSON.parse(read(manifest.project))
     const images = roles.map((role,i)=>{
       const bytes = fs.readFileSync([actors,portraits][i])

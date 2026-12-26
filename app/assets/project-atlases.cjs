@@ -30,20 +30,4 @@ function register(project, role) {
   return def
 }
 
-// Upgrade old project-local sidecars without reading the PNG or overwriting a
-// renamed tileset. Once migrated, deleting a definition must stay effective.
-function adoptLegacy(project, exists) {
-  let changed = false
-  for (const role of roles) {
-    if ((project.defs?.tilesets || []).some(t =>
-      t.identifier?.toLowerCase()===role.identifier.toLowerCase() ||
-      (t.relPath ?? t.path)===role.relPath)) continue
-    if (exists(role.relPath)) {
-      register(project,role)
-      changed = true
-    }
-  }
-  return changed
-}
-
-module.exports = {roles,register,adoptLegacy}
+module.exports = {roles,register}

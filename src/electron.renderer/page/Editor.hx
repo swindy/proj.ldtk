@@ -840,14 +840,7 @@ class Editor extends Page {
 							// Rename project file
 							App.LOG.fileOp('  Renaming project file...');
 							var oldProjectFp = project.filePath.clone();
-							var oldExtDir = project.getAbsExternalFilesDir();
 							project.filePath.fileName = fileName;
-
-							// Rename sub dir
-							if( project.archive==null && NT.fileExists(oldExtDir) ) {
-								App.LOG.fileOp('  Renaming project sub dir...');
-								NT.renameFile(oldExtDir, project.getAbsExternalFilesDir());
-							}
 
 							// Rename sibling files
 							for(ext in ["meta"]) {
@@ -2928,9 +2921,7 @@ class Editor extends Page {
 				return;
 			}
 			if( path!=null ) {
-				var old = project.getProjectDir();
 				project.filePath.parseFilePath(path);
-				if( project.archive==null ) project.remapAllRelativePaths(old, project.getProjectDir());
 				needSaving = true;
 			}
 			writeProject(finish);
@@ -2946,37 +2937,13 @@ class Editor extends Page {
 
 		// Save as...
 		if( saveAs ) {
-			var oldDir = project.getProjectDir();
-
-			var extensions = ["."+Const.FILE_EXTENSION];
-			if( project.archive==null ) extensions.push(".json");
-			dn.js.ElectronDialogs.saveFileAs(extensions, project.getProjectDir(), function(filePath:String) {
-				var dest = dn.FilePath.fromFile(filePath);
-				if( project.archive==null && dest.extension.toLowerCase()==Const.FILE_EXTENSION ) {
-					// Keep the old project, including its resource root, live until conversion succeeds.
-					new ui.ProjectSaver(this, project, success->{
-						if( success ) {
-							needSaving = false;
-							if( onComplete!=null ) onComplete();
-							else App.ME.loadProject(filePath);
-						}
-					},filePath);
-					return;
-				}
+			dn.js.ElectronDialogs.saveFileAs(["."+Const.FILE_EXTENSION], project.getProjectDir(), function(filePath:String) {
 				var previous = project.filePath.clone();
-				project.filePath.parseFilePath( filePath );
-				if( project.archive!=null ) {
-					writeProject(success->{
-						if( !success ) project.filePath = previous;
-						else if( onComplete!=null ) onComplete();
-					});
-					return;
-				}
-				var newDir = project.getProjectDir();
-				App.LOG.fileOp("Remap project paths: "+oldDir+" => "+newDir);
-				project.remapAllRelativePaths(oldDir, newDir);
-				bypasses.set("missing",true);
-				onSave(false, bypasses, onComplete);
+				project.filePath.parseFilePath(filePath);
+				writeProject(success->{
+					if( !success ) project.filePath = previous;
+					else if( onComplete!=null ) onComplete();
+				});
 			});
 			return;
 		}

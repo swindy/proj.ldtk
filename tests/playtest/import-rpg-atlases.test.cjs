@@ -20,19 +20,21 @@ function png(w,h,shade) {
     chunk('IDAT',deflateSync(Buffer.concat(Array(h).fill(row)))),chunk('IEND')])
 }
 
-test('explicit import backs up JSON, preserves level data and refuses replacement conflicts',t=>{
+test('explicit import backs up ZIP, preserves level data and refuses replacement conflicts',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ldtk-rpg-import-'))
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
   const [file,walk,face,backup]=['地图.ldtk','walk.png','face.png','previous.bak'].map(x=>path.join(dir,x))
   const level={iid:'room',uid:33,identifier:'Room',externalRelPath:null,layerInstances:[]}
   const json=JSON.stringify({nextUid:8,defs:{tilesets:[]},levels:[level]})
-  fs.writeFileSync(file,json)
+  const storage = require('../../app/assets/project-storage.cjs')
+  storage.importProject(file,file,json)
+  const original = fs.readFileSync(file)
   fs.writeFileSync(walk,png(1536,240,125))
   fs.writeFileSync(face,png(768,720,30))
   assert.throws(()=>importAtlases(file,face,walk,backup),/Actors/)
-  assert.equal(fs.readFileSync(file,'utf8'),json)
+  assert.deepEqual(fs.readFileSync(file),original)
   importAtlases(file,walk,face,backup)
-  assert.equal(fs.readFileSync(backup,'utf8'),json)
+  assert.deepEqual(fs.readFileSync(backup),original)
   const reader=zip.open(file)
   try {
     const data=JSON.parse(reader.read(reader.project))
@@ -48,5 +50,5 @@ test('explicit import backs up JSON, preserves level data and refuses replacemen
   fs.writeFileSync(walk,png(1536,240,210))
   assert.throws(()=>importAtlases(file,walk,face,backup+'.2'),/保留已有图片/)
   assert.deepEqual(fs.readFileSync(file),saved)
-  assert.equal(fs.readFileSync(backup,'utf8'),json)
+  assert.deepEqual(fs.readFileSync(backup),original)
 })

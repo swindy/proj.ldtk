@@ -89,7 +89,7 @@
 
 ## 4. 事件、数据与存档
 
-实体引用沿用 LDtk IID。地图保存对象位置和 eventId。工程同级 game/events.json 保存 version、events 和 bindings。bindings 以实体 IID 关联事件 ID，实体字段 eventId 优先。公共事件也从 events 按 ID 读取。事件文件与地图保存全部成功后才启动。两仓用版本化 JSON 样例验证协议，后续可提取共享 Haxe 类型，避免互相依赖源码绝对路径。
+实体引用沿用 LDtk IID。地图保存对象位置和 eventId。工程包内的 `game/events.json` 保存 version、events 和 bindings，也可以通过 levels 为地形关卡补充实体和通行规则。bindings 以实体 IID 关联事件 ID，实体的字符串 eventId 优先。战役 StoryEvent 的整数 eventId 由剧情系统处理。公共事件也从 events 按 ID 读取。事件文件与地图保存全部成功后才启动。
 
 事件包含有序 pages，每页含 conditions、trigger、graphic、commands。由后向前选择首个全部条件成立的页，无匹配页时停用。全局开关跨对象共享，独立开关按项目、关卡、实体 IID 和键名隔离。
 
@@ -142,7 +142,11 @@
 | 职业、武器、防具、状态、动画、系统 2、类型、用语 | 可编辑并保存，供配置关联、画面和文本使用 | 暂未接入 |
 | 实体、图块集、公共事件 | 实体表单内嵌，图块集转到原生面板，公共事件选中后可打开事件库编辑事件页 | 继续使用 LDtk 工程和 game/events.json |
 
-**保存范围**　游戏数据保存在当前工程旁的 game/database.json。旧工程没有该文件时使用内置 v1 四表，打开面板不会创建文件。切换分类保留工作副本。「应用」保存并继续编辑，「确定」保存并关闭，「取消」丢弃上次应用之后的数据库草稿。实体定义、字段和预设仍按 LDtk 原有方式即时修改工程，取消数据库草稿不会撤销实体修改。「确定」和「应用」也会保存有改动的 LDtk 工程。公共事件在事件库中单独保存，打开前先应用数据库修改。
+**工程文件**　编辑器和游戏只打开格式为 `ldtk-zip`、版本为 1 且同时包含 `game/database.json` 和 `game/events.json` 的工程。新建工程时写入默认数据库和空事件库。打开或发布缺少任一文件的旧包会提示升级，不会从同目录或内置模板补数据。
+
+**旧工程升级**　在编辑器仓库根目录执行 `node tools/upgrade-ldtk.cjs 旧工程.ldtk 新工程.ldtk`。脚本只向新文件写入结果，保留原件及已有数据。支持的格式和资源收集规则见[升级旧工程](ZIP_PROJECT.md#升级旧工程)。
+
+**保存范围**　切换分类保留工作副本。「应用」保存并继续编辑，「确定」保存并关闭，「取消」丢弃上次应用之后的数据库草稿。实体定义、字段和预设仍按 LDtk 原有方式即时修改工程，取消数据库草稿不会撤销实体修改。「确定」和「应用」也会保存有改动的 LDtk 工程。公共事件在事件库中单独保存，打开前先应用数据库修改。
 
 **校验**　写入前检查必填项、重复 ID、数值范围、队伍、商品、掉落、技能、装备和事件分支中的引用。检查文件是否被外部修改后，通过同目录的临时文件替换目标文件。失败时保留草稿和原数据库文件。LDtk 工程和数据库各自保存，数据库写入失败时不回滚已经保存的工程。
 
@@ -175,7 +179,7 @@ y = floor(characterId / 16) * 16
 
 ### 生成并验证
 
-在 E 根执行 `haxe main.debug.hxml` 和 `haxe renderer.debug.hxml`，在 R 的 Game 目录依次运行以下命令。重新生成地图后同目录旧的 game/events.json 可能仍引用上一批 IID，建议用干净目录。
+在 E 根执行 `haxe main.debug.hxml` 和 `haxe renderer.debug.hxml`，在 R 的 Game 目录依次运行以下命令。重新生成地图后请确认包内事件绑定使用当前关卡的 IID。
 
 ```powershell
 npm.cmd test
@@ -205,7 +209,7 @@ app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/works
 
 1. 在 LDtk 打开 Game/build/village/fixture.ldtk。在 Project 里关联 Game/src-tauri/target/release/tun-game.exe，地图根选择 Game/build/village。首次使用时在「事件库」中选择「村庄模板」并保存。当前本机样例已有绑定。选择 place_127 后按 F6。
 2. 用方向键或 WASD 行走，Enter 或空格确认。面前 NPC 在 (4,3)，宝箱在 (5,3)，门在 (6,3)，传送格在 (7,3)。开门后走入传送格，室内向左返回。K 保存，L 读档，F9 切换调试面板，Shift+F5 停止。存档按项目 IID、WebView2 配置和试玩或正式命名空间区分，当前各一个槽。
-3. 商店和战斗结果写入指令指定的变量，1 为购买成功或胜利，0 为取消或撤退，-1 为余额不足或战败。使用 If 和 Variable 条件接后续对白。默认表见 Game/protocol/database.json，可在地图目录 game/database.json 覆盖。
+3. 商店和战斗结果写入指令指定的变量，1 为购买成功或胜利，0 为取消或撤退，-1 为余额不足或战败。使用 If 和 Variable 条件接后续对白。普通试玩读取包内 `game/database.json`，可在编辑器数据库面板修改。
 4. 打包前在 R 的 Game 目录运行下列命令。最后一行将共享输出路径恢复成可供 LDtk 启动的开发 EXE。安装包在 src-tauri/target/release/bundle/nsis 下，仅供本地验证，素材未提交。
 
 ```powershell

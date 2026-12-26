@@ -5,6 +5,8 @@ const os = require('node:os')
 const path = require('node:path')
 const storage = require('../../app/assets/project-storage.cjs')
 const zip = require('../../app/assets/project-zip.cjs')
+const {upgrade} = require('../../tools/upgrade-ldtk.cjs')
+const {missingGameData} = require('../../app/assets/project-resources.cjs')
 const {DatabaseModel, Events, MapEvents} = require('./rpg-haxe.cjs')
 
 function fixture(t) {
@@ -22,6 +24,66 @@ function fixture(t) {
   return {dir,file,project,session}
 }
 
+const defaultDatabase = fs.readFileSync(path.resolve(__dirname,'../../app/assets/database-v1.json'))
+const emptyEvents = {version:1,events:[],bindings:{}}
+
+function checkGameData(file,db=defaultDatabase,events=emptyEvents) {
+  const reader = zip.open(file)
+  try {
+    assert.deepEqual(reader.read('game/database.json'),db)
+    assert.deepEqual(JSON.parse(reader.read('game/events.json')),events)
+  } finally {reader.close()}
+}
+
+test('first save, backup, save as and JSON conversion always package the RPG data',t=>{
+  const {file,dir,session} = fixture(t)
+  checkGameData(file)
+  const backup = path.join(dir,'backup.ldtk')
+  session.save(backup,undefined,true)
+  checkGameData(backup)
+  const copy = path.join(dir,'copy.ldtk')
+  session.save(copy)
+  checkGameData(copy)
+  assert.ok(!fs.existsSync(path.join(dir,'game')))
+  const json = storage.exportJson(copy,dir)
+  const game = path.join(path.dirname(json),'game')
+  assert.deepEqual(fs.readFileSync(path.join(game,'database.json')),defaultDatabase)
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(game,'events.json'))),emptyEvents)
+  const custom = Buffer.from(JSON.stringify({...JSON.parse(defaultDatabase),gold:999})+'\n')
+  fs.writeFileSync(path.join(game,'database.json'),custom)
+  fs.unlinkSync(path.join(game,'events.json'))
+  const converted = path.join(dir,'converted.ldtk')
+  assert.throws(()=>storage.create(json),/upgrade-ldtk/)
+  upgrade(json,converted)
+  checkGameData(converted,custom)
+  assert.ok(!fs.existsSync(path.join(game,'events.json')))
+})
+
+test('opening a legacy file never repairs it, even with valid loose files beside it',t=>{
+  const {dir,file,session} = fixture(t)
+  session.close()
+  const current = fs.readFileSync(file)
+  fs.mkdirSync(path.join(dir,'game'))
+  for(const name of ['game/database.json','game/events.json']) {
+    fs.writeFileSync(path.join(dir,name),name.endsWith('database.json') ? defaultDatabase : JSON.stringify(emptyEvents))
+    const old = Buffer.from(current.toString('latin1').replaceAll(name,name.replace('game/','gone/')),'latin1')
+    fs.writeFileSync(file,old)
+    for (const read of [storage.create,storage.readMain]) assert.throws(()=>read(file),/upgrade-ldtk/)
+    assert.deepEqual(fs.readFileSync(file),old)
+  }
+  fs.writeFileSync(file,'{"levels":[]}')
+  assert.throws(()=>storage.readMain(file),/upgrade-ldtk/)
+  assert.throws(()=>storage.create(file),/upgrade-ldtk/)
+})
+
+test('missing working data stops the save without replacing the last good ZIP',t=>{
+  const {file,session} = fixture(t)
+  const before = fs.readFileSync(file)
+  fs.unlinkSync(path.join(path.dirname(session.workPath),'game/database.json'))
+  assert.throws(()=>session.save(file),/database.json/)
+  assert.deepEqual(fs.readFileSync(file),before)
+})
+
 test('new projects, imported images, save-as, standard export and reopen are self contained',t=>{
   const {dir,file,project,session} = fixture(t)
   const image = path.join(dir,'同名.png')
@@ -37,7 +99,8 @@ test('new projects, imported images, save-as, standard export and reopen are sel
   assert.deepEqual(fs.readdirSync(dir).sort(),['copy.ldtk','地图.ldtk'])
   assert.deepEqual(JSON.parse(storage.readMain(file)).defs.tilesets,[])
   const exported = storage.exportJson(copy,dir)
-  const data = JSON.parse(storage.readMain(exported))
+  assert.throws(()=>storage.readMain(exported),/upgrade-ldtk/)
+  const data = JSON.parse(fs.readFileSync(exported))
   const read = name=>fs.readFileSync(path.join(path.dirname(exported),name),'utf8')
   assert.equal(read(data.defs.tilesets[0].relPath),'old')
   assert.equal(read(data.levels[0].bgRelPath),'new')
@@ -88,8 +151,9 @@ test('concurrent editor and failed sidecar saves preserve the latest archive',t=
   session.save(file,JSON.stringify(project))
   const latest = fs.readFileSync(file)
   const db = new DatabaseModel(stale.workPath)
+  db.data.actors[0].name='未保存修改'
   assert.throws(()=>db.save(),/另存/)
-  assert.equal(fs.existsSync(path.join(path.dirname(stale.workPath),'game/database.json')),false)
+  assert.deepEqual(fs.readFileSync(path.join(path.dirname(stale.workPath),'game/database.json')),defaultDatabase)
   assert.throws(()=>stale.save(file,JSON.stringify(project)),/另存/)
   project.levels[0].bgRelPath='missing.png'
   assert.throws(()=>session.save(file,JSON.stringify(project)),/missing.png/)
@@ -113,10 +177,10 @@ test('only a requested body and its file fields are read, edits copy other level
   project.defs.tilesets.push({relPath:'atlas.png'})
   project.levels.push({identifier:'Village',iid:'v',worldX:501,custom:{n:42},layerInstances:[{entityInstances:[entity]}]})
   project.levels[0].worldX = 32
-  storage.convert(source,file,JSON.stringify(project))
+  storage.importProject(source,file,JSON.stringify(project))
   const active = mounted(t,file)
   const work = path.dirname(active.workPath)
-  assert.deepEqual(fs.readdirSync(work),['project.ldtk'])
+  assert.deepEqual(fs.readdirSync(work).sort(),['game','project.ldtk'])
   assert.equal(active.levelPath('v'),'levels/v.ldtkl')
   assert.equal(active.levelPath('absent'),null)
   assert.deepEqual(active.entityRows('town'),[])
@@ -143,7 +207,9 @@ test('only a requested body and its file fields are read, edits copy other level
   assert.ok(!fs.existsSync(path.join(work,'levels')))
   const exported = storage.exportJson(file,dir)
   assert.ok(!fs.existsSync(path.join(path.dirname(exported),'editor/entities.json')))
-  assert.equal(storage.readLevel(exported,JSON.parse(fs.readFileSync(exported)).levels[1]).worldX,501)
+  const header = JSON.parse(fs.readFileSync(exported)).levels[1]
+  assert.throws(()=>storage.readLevel(exported,header),/upgrade-ldtk/)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(path.dirname(exported),header.externalRelPath))).worldX,501)
 })
 
 test('atlas definitions and layers stay cold until requested, then hit, release, reload and save as',t=>{
@@ -153,9 +219,9 @@ test('atlas definitions and layers stay cold until requested, then hit, release,
   fs.mkdirSync(path.join(dir,'atlas'))
   const images = [atlas,other,'atlas/actors.png','atlas/portraits.png']
   for (const name of images) fs.writeFileSync(path.join(dir,name),name.repeat(100))
-  project.defs.tilesets = [{relPath:atlas},{relPath:atlas},{path:other},{relPath:'atlas/actors.png'}]
+  project.defs.tilesets = [{relPath:atlas},...images.map(relPath=>({relPath}))]
   project.levels[0].layerInstances[0].__tilesetRelPath = atlas
-  storage.convert(path.join(dir,'source.ldtk'),file,JSON.stringify(project))
+  storage.importProject(path.join(dir,'source.ldtk'),file,JSON.stringify(project))
   const active = mounted(t,file)
   const local = name => path.join(path.dirname(active.workPath),name)
   const body = active.readLevel('town')
@@ -173,7 +239,6 @@ test('atlas definitions and layers stay cold until requested, then hit, release,
   assert.equal(fs.existsSync(local(atlas)),false)
   body.worldX = 20
   const copy = path.join(dir,'copy.ldtk')
-  // Keep the migrated tileset definitions when updating only the level.
   active.save(copy,JSON.stringify({...JSON.parse(storage.readMain(file)),levels:[body]}))
   active.save(copy)
   for (const name of images) assert.equal(fs.existsSync(local(name)),false)
@@ -227,28 +292,25 @@ test('release preserves new imports, changed pixels, failed saves and shared ima
   assert.equal(fs.readFileSync(local,'utf8'),'user changes')
 })
 
-test('legacy ZIP graphics become named tilesets without extraction, and removal stays effective',t=>{
+test('unregistered RPG images are never promoted to tilesets when opening or saving',t=>{
   const {dir,file,session,project}=fixture(t)
   session.close()
   project.defs.tilesets=[{uid:5,identifier:'Terrain',relPath:'terrain.png'}]
   project.nextUid=5
   const main='project.ldtk'
-  zip.pack(file,new Map([[main,JSON.stringify(project)],['terrain.png','tiles'],
+  zip.pack(file,new Map([...missingGameData(),[main,JSON.stringify(project)],['terrain.png','tiles'],
     ['atlas/actors.png','walk'],['atlas/portraits.png','faces']]),
     {format:'ldtk-zip',version:1,project:main})
   const active=mounted(t,file)
   const data=JSON.parse(fs.readFileSync(active.workPath))
-  assert.deepEqual(data.defs.tilesets.slice(1).map(t=>[t.identifier,t.uid,t.tileGridSize,t.__cWid,t.__cHei]),[
-    ['Actors',6,16,96,15],['Portraits',7,48,16,15]
-  ])
-  assert.equal(data.nextUid,8)
+  assert.deepEqual(data,project)
+  assert.equal(active.hasAtlas('atlas/actors.png'),false)
   assert.equal(active.atlasStats().reads,0)
   assert.ok(!fs.existsSync(path.join(path.dirname(active.workPath),'atlas')))
   active.save(file)
   const exported=storage.exportJson(file,dir)
   assert.deepEqual(JSON.parse(fs.readFileSync(exported)).defs,data.defs)
   const saved=JSON.parse(fs.readFileSync(active.workPath))
-  saved.defs.tilesets.pop()
   active.save(file,JSON.stringify(saved))
   active.close()
   const again=mounted(t,file)
@@ -265,7 +327,7 @@ test('registered custom paths win over unrelated default files on import and aft
     fs.writeFileSync(path.join(dir,name+'.png'),name)
     project.defs.tilesets.push({identifier:name.toUpperCase(),relPath:name+'.png'})
   }
-  storage.convert(path.join(dir,'custom.ldtk'),file,JSON.stringify(project))
+  storage.importProject(path.join(dir,'custom.ldtk'),file,JSON.stringify(project))
   const active=mounted(t,file)
   assert.deepEqual(JSON.parse(fs.readFileSync(active.workPath)).defs,project.defs)
   for (const name of ['actors','portraits']) {
@@ -281,7 +343,7 @@ test('a corrupt unused atlas is checked on demand and failed requests never popu
   project.defs.tilesets = [{relPath:'good.png'},{relPath:'bad.png'}]
   fs.writeFileSync(path.join(dir,'good.png'),'good')
   fs.writeFileSync(path.join(dir,'bad.png'),'bad-unique')
-  storage.convert(path.join(dir,'source.ldtk'),file,JSON.stringify(project))
+  storage.importProject(path.join(dir,'source.ldtk'),file,JSON.stringify(project))
   const raw = fs.readFileSync(file)
   const offset = raw.indexOf('bad-unique')
   assert.ok(offset>0)
@@ -342,23 +404,25 @@ test('imported files cannot overwrite same-named assets reserved by unopened lev
   assert.equal(fs.readFileSync(path.resolve(path.dirname(reopened.workPath),imported),'utf8'),'replacement')
 })
 
-test('old archives need no entity index and a malformed unused body does not block opening or partial saves',t=>{
+test('current archives need no entity index and a malformed unused body does not block opening or partial saves',t=>{
   const {file,session,project,dir} = fixture(t)
   session.close()
-  const manifest = {format:'ldtk-zip-prototype',version:1,project:'sample.ldtk'}
+  const manifest = {format:'ldtk-zip',version:1,project:'sample.ldtk'}
   const levels = [project.levels[0],{identifier:'Bad',iid:'bad'}]
-  const main = {...project,externalLevels:true,levels:levels.map(l=>({...l,layerInstances:null,externalRelPath:l.iid+'.ldtkl'}))}
+  const main = {...project,defs:{entities:[]},externalLevels:true,levels:levels.map(l=>({...l,layerInstances:null,externalRelPath:l.iid+'.ldtkl'}))}
   zip.pack(file,new Map([
-    ['sample.ldtk',JSON.stringify(main)],
+    ...missingGameData(),['sample.ldtk',JSON.stringify(main)],
     ['town.ldtkl',JSON.stringify(levels[0])],
     ['bad.ldtkl','not valid JSON']
   ]),manifest)
   const active = mounted(t,file)
   assert.equal(active.entityRows('town'),null)
+  Events.beforePlay(active.workPath)
   assert.deepEqual(active.stats(),{reads:0,copied:0,written:0})
   assert.equal(active.readLevel('town').iid,'town')
   assert.deepEqual(active.entityRows('town'),[])
   active.save(file)
+  checkGameData(file)
   assert.deepEqual(active.stats(),{reads:1,copied:2,written:0})
   assert.deepEqual(active.entityRows('town'),[])
   assert.equal(active.entityRows('bad'),null)
