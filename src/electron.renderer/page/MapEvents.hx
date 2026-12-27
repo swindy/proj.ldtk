@@ -4,14 +4,20 @@ import data.inst.EntityInstance;
 import misc.Coords;
 import js.lib.Promise;
 
-/** The game reads a fixed 16px grid, independent of the active paint layer. */
+/** Event placement and playtesting share the map grid, independent of the active paint layer. */
 class MapEvents {
-	static inline var SIZE = 16;
 	var editor:Editor;
 	var marks:h2d.Graphics;
 	var hover:h2d.Graphics;
 	var dirty = true;
 	public var opened(default,null) = false;
+
+	public static function gridSize(project:data.Project):Int {
+		return project.defs.getLayerDef("Terrain")?.gridSize
+			?? project.defs.getLayerDef("Events")?.gridSize
+			?? project.defs.getLayerDef("Entities")?.gridSize
+			?? project.defaultGridSize;
+	}
 
 	public function new(editor:Editor) {
 		this.editor = editor;
@@ -19,10 +25,6 @@ class MapEvents {
 		hover = new h2d.Graphics();
 		editor.levelRender.root.add(marks,Const.DP_TOP);
 		editor.levelRender.root.add(hover,Const.DP_TOP);
-		hover.lineStyle(1,0xffdc79);
-		hover.beginFill(0xffdc79,0.22);
-		hover.drawRect(0,0,SIZE,SIZE);
-		hover.endFill();
 		hover.visible = false;
 	}
 
@@ -38,13 +40,13 @@ class MapEvents {
 			&& ["MapEvent","NPC","Door","Chest"].contains(e.def.identifier);
 	}
 
-	static inline function gridX(e:EntityInstance) return e.getCx(e._li.def)+Std.int(e._li.pxTotalOffsetX/SIZE);
-	static inline function gridY(e:EntityInstance) return e.getCy(e._li.def)+Std.int(e._li.pxTotalOffsetY/SIZE);
+	static inline function gridX(e:EntityInstance) return e.getCx(e._li.def)+Std.int(e._li.pxTotalOffsetX/e._li.def.gridSize);
+	static inline function gridY(e:EntityInstance) return e.getCy(e._li.def)+Std.int(e._li.pxTotalOffsetY/e._li.def.gridSize);
 
 	// Extra trigger cells use layer grid coordinates just like the primary cell.
 	static function extraCell(e:EntityInstance,cx:Int,cy:Int):Bool {
-		var x = cx - Std.int(e._li.pxTotalOffsetX/SIZE);
-		var y = cy - Std.int(e._li.pxTotalOffsetY/SIZE);
+		var x = cx - Std.int(e._li.pxTotalOffsetX/e._li.def.gridSize);
+		var y = cy - Std.int(e._li.pxTotalOffsetY/e._li.def.gridSize);
 		for( f in e.fieldInstances ) if( f.def?.identifier=="extraCells" && f.def.type==F_Point )
 			for( i in 0...f.getArrayLength() ) {
 				var point = f.getPointGrid(i);
@@ -91,8 +93,14 @@ class MapEvents {
 			dirty = true;
 			return;
 		}
+		var size = gridSize(editor.project);
 		if( dirty ) {
 			dirty = false;
+			hover.clear();
+			hover.lineStyle(1,0xffdc79);
+			hover.beginFill(0xffdc79,0.22);
+			hover.drawRect(0,0,size,size);
+			hover.endFill();
 			marks.clear();
 			marks.removeChildren();
 			var atlas = editor.project.defs.getRpgTileset("Actors");
@@ -104,25 +112,28 @@ class MapEvents {
 			}
 			for(li in editor.curLevel.layerInstances)
 				for(e in li.entityInstances) if( split ? e.def.identifier=="MapEvent" : editable(e) ) {
-					var x = gridX(e)*SIZE, y = gridY(e)*SIZE;
+					var cell = li.def.gridSize;
+					var x = gridX(e)*cell, y = gridY(e)*cell;
 					var frame:Dynamic = images==null ? null : Reflect.field(images,e.iid);
 					if( frame!=null && atlas.ensureAtlasLoaded() ) {
 						marks.lineStyle(1,0xffcd66);
 						marks.beginFill(0x1c2138,0.85);
-						marks.drawRect(x,y,SIZE,SIZE);
+						marks.drawRect(x,y,cell,cell);
 						marks.endFill();
 						var sprite = new h2d.Bitmap(atlas.getTileById(frame.tile),marks);
-						sprite.scaleX = frame.flip ? -1 : 1;
-						sprite.setPosition(frame.flip ? x+SIZE : x,y);
+						sprite.scaleY = cell / atlas.tileGridSize;
+						sprite.scaleX = frame.flip ? -sprite.scaleY : sprite.scaleY;
+						sprite.setPosition(frame.flip ? x+cell : x,y);
 						continue;
 					}
 					marks.lineStyle(1,0x29194b);
 					marks.beginFill(0xffcd66,0.93);
-					marks.moveTo(x+8,y+1);
-					marks.lineTo(x+15,y+8);
-					marks.lineTo(x+8,y+15);
-					marks.lineTo(x+1,y+8);
-					marks.lineTo(x+8,y+1);
+					var half = cell * 0.5;
+					marks.moveTo(x+half,y+1);
+					marks.lineTo(x+cell-1,y+half);
+					marks.lineTo(x+half,y+cell-1);
+					marks.lineTo(x+1,y+half);
+					marks.lineTo(x+half,y+1);
 					marks.endFill();
 				}
 		}
@@ -130,7 +141,7 @@ class MapEvents {
 			var m = editor.getMouse();
 			if( editor.curLevel.inBounds(m.levelX,m.levelY) ) {
 				hover.visible = true;
-				hover.setPosition(Std.int(m.levelX/SIZE)*SIZE,Std.int(m.levelY/SIZE)*SIZE);
+				hover.setPosition(Std.int(m.levelX/size)*size,Std.int(m.levelY/size)*size);
 			}
 		}
 	}
@@ -146,7 +157,8 @@ class MapEvents {
 			});
 			return;
 		}
-		var cx = Std.int(m.levelX/SIZE), cy = Std.int(m.levelY/SIZE);
+		var size = gridSize(project);
+		var cx = Std.int(m.levelX/size), cy = Std.int(m.levelY/size);
 		try {
 			var split = rpg.Events.isSplit(project.workPath);
 			var target:EntityInstance = null;
@@ -173,7 +185,7 @@ class MapEvents {
 					if( project!=editor.project || level!=editor.curLevel ) throw "地图已切换，请重新打开事件";
 					if( split && (editor.isLocked() || project.isBackup()) )
 						throw "当前无法保存地图事件，请稍后再试";
-					return persist(iid,action,cx,cy,published);
+					return persist(iid,action,cx,cy,size,published);
 				},
 				onClose:()->{ opened = false; dirty = true; }
 			});
@@ -185,7 +197,7 @@ class MapEvents {
 	}
 
 	// The sidecar is already validated and staged. Undo in-memory additions if LDtk cannot save.
-	function persist(iid:String,action:String,cx:Int,cy:Int,?published:Void->Bool):Promise<Bool> {
+	function persist(iid:String,action:String,cx:Int,cy:Int,size:Int,?published:Void->Bool):Promise<Bool> {
 		return new Promise((resolve,reject)->{
 			var p = editor.project, level = editor.curLevel;
 			var undo:Array<Void->Void> = [];
@@ -208,22 +220,22 @@ class MapEvents {
 					if( ld==null ) {
 						ld = p.defs.createLayerDef(Entities,"Events");
 						undo.push(()->{ p.defs.removeLayerDef(ld); editor.ge.emit(LayerDefRemoved(ld.uid)); });
-						ld.gridSize = SIZE;
+						ld.gridSize = size;
 						p.tidy();
 						editor.ge.emit(LayerDefAdded);
 					}
-					if( ld.identifier!="Events" || ld.type!=Entities || ld.gridSize!=SIZE )
-						throw "Events 必须是 16 像素网格的实体层";
+					if( ld.identifier!="Events" || ld.type!=Entities || ld.gridSize!=size )
+						throw 'Events 必须是 $size 像素网格的实体层';
 					var li = level.getLayerInstance(ld);
-					if( li.pxTotalOffsetX%SIZE!=0 || li.pxTotalOffsetY%SIZE!=0 ) throw "Events 图层偏移须为 16 的倍数";
-					if( !li.isValid(cx-Std.int(li.pxTotalOffsetX/SIZE),cy-Std.int(li.pxTotalOffsetY/SIZE)) )
+					if( li.pxTotalOffsetX%size!=0 || li.pxTotalOffsetY%size!=0 ) throw 'Events 图层偏移须为 $size 的倍数';
+					if( !li.isValid(cx-Std.int(li.pxTotalOffsetX/size),cy-Std.int(li.pxTotalOffsetY/size)) )
 						throw "所选位置超出 Events 图层范围";
 					var ed = p.defs.getEntityDef(null,"MapEvent");
 					if( ed==null ) {
 						ed = p.defs.createEntityDef();
 						undo.push(()->{ p.defs.removeEntityDef(ed); editor.ge.emit(EntityDefRemoved); });
 						ed.identifier = "MapEvent";
-						ed.width = ed.height = SIZE;
+						ed.width = ed.height = size;
 						ed.setPivot(0,0);
 						ed.color = 0xffbd68;
 						p.defs.initFastAccesses();
@@ -232,8 +244,8 @@ class MapEvents {
 					if( ed.identifier!="MapEvent" ) throw "当前标识符格式不支持 MapEvent";
 					var e = new EntityInstance(p,li,ed.uid,iid);
 					if( !ld.isEntityAllowedFromTags(e) ) throw "Events 图层的标签过滤不允许放置 MapEvent";
-					e.x = cx*SIZE - li.pxTotalOffsetX + (ed.pivotX==1 ? SIZE : 0);
-					e.y = cy*SIZE - li.pxTotalOffsetY + (ed.pivotY==1 ? SIZE : 0);
+					e.x = cx*size - li.pxTotalOffsetX + (ed.pivotX==1 ? size : 0);
+					e.y = cy*size - li.pxTotalOffsetY + (ed.pivotY==1 ? size : 0);
 					e.tidy(p,li);
 					li.entityInstances.push(e);
 					p.registerEntityInstance(e);

@@ -210,7 +210,8 @@ class Editor extends Page {
 				N.error(L.untranslated("请将鼠标移到关卡内"));
 				return;
 			}
-			position = {x:Std.int(m.levelX/16), y:Std.int(m.levelY/16), direction:"down"};
+			var size = MapEvents.gridSize(project);
+			position = {x:Std.int(m.levelX/size), y:Std.int(m.levelY/size), direction:"down"};
 		}
 		jMainPanel.find(".startPlaytest").text("…");
 		playtestBusy = true;

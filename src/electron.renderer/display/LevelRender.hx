@@ -9,6 +9,27 @@ typedef Bleep = {
 	var remainCount : Int;
 }
 
+/** Keep level-sized filters within the viewport when zooming out. */
+private class LevelBlurFilter extends h2d.filter.Group {
+	final blur : h2d.filter.Blur;
+	final baseRadius : Float;
+	final scale = new h2d.col.Point();
+
+	public function new(blur:h2d.filter.Blur, ?tint:h2d.filter.ColorMatrix) {
+		super(tint==null ? [blur] : [tint, blur]);
+		this.blur = blur;
+		baseRadius = blur.radius;
+	}
+
+	override function sync(ctx:h2d.RenderContext, obj:h2d.Object) {
+		// Heaps allocates in local pixels, so include both camera zoom and layer scale.
+		obj.getAbsPos().getScale(scale);
+		resolutionScale = M.fmin(1, M.fmin(scale.x, scale.y));
+		blur.radius = baseRadius * resolutionScale;
+		super.sync(ctx, obj);
+	}
+}
+
 class LevelRender extends dn.Process {
 	public var editor(get,never) : Editor; inline function get_editor() return Editor.ME;
 	public var camera(get,never) : display.Camera; inline function get_camera() return Editor.ME.camera;
@@ -53,6 +74,9 @@ class LevelRender extends dn.Process {
 		root.add(bounds, Const.DP_UI);
 
 		boundsGlow = new h2d.Graphics();
+		var shadow = new h2d.filter.Glow(0x0, 0.6, 128, true);
+		shadow.knockout = true;
+		boundsGlow.filter = new LevelBlurFilter(shadow);
 		root.add(boundsGlow, Const.DP_UI);
 
 		grid = new h2d.Graphics();
@@ -477,9 +501,6 @@ class LevelRender extends dn.Process {
 		boundsGlow.clear();
 		boundsGlow.beginFill(0xff00ff);
 		boundsGlow.drawRect(0, 0, editor.curLevel.pxWid, editor.curLevel.pxHei);
-		var shadow = new h2d.filter.Glow( 0x0, 0.6, 128, true );
-		shadow.knockout = true;
-		boundsGlow.filter = shadow;
 	}
 
 	inline function applyGridVisibility() {
@@ -637,10 +658,11 @@ class LevelRender extends dn.Process {
 	}
 
 	inline function getSingleLayerModeFilter() : h2d.filter.Filter {
-		return new h2d.filter.Group([
-			C.getColorizeFilterH2d(0x8c99c1, settings.v.singleLayerModeIntensity),
-			new h2d.filter.Blur( M.nextPow2(M.round(8*settings.v.singleLayerModeIntensity)) ),
-		]);
+		var intensity = settings.v.singleLayerModeIntensity;
+		return new LevelBlurFilter(
+			new h2d.filter.Blur( M.nextPow2(M.round(8*intensity)) ),
+			C.getColorizeFilterH2d(0x8c99c1, intensity)
+		);
 	}
 
 	inline function getSingleLayerModeAlpha() {

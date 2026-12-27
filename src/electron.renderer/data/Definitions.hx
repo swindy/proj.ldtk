@@ -648,6 +648,12 @@ class Definitions {
 	/** RPG graphics use a fixed frame layout. Checking a definition never loads its image. */
 	public function getRpgTileset(id:String) : Null<data.def.TilesetDef> {
 		var key = id.toLowerCase();
+		// Both sheets have the same frame IDs. Map markers use tileGridSize,
+		// while the database and event dialogs size their CSS by column count.
+		if( key=="actors" || key=="portraits" ) {
+			var hd = getRpgTileset(key+"_hd");
+			if( hd!=null ) return hd;
+		}
 		var td:Null<data.def.TilesetDef> = null;
 		for(candidate in tilesets)
 			if( candidate.identifier?.toLowerCase()==key ) {
@@ -656,6 +662,8 @@ class Definitions {
 			}
 		if( td==null || td.relPath==null || td.padding!=0 || td.spacing!=0 ) return null;
 		return switch key {
+			case "actors_hd" if( td.tileGridSize==64 && td.pxWid==6144 && td.pxHei==960 ): td;
+			case "portraits_hd" if( td.tileGridSize==192 && td.pxWid==3072 && td.pxHei==2880 ): td;
 			case "actors" if( td.tileGridSize==16 && td.pxWid==1536 && td.pxHei==240 ): td;
 			case "portraits" if( td.tileGridSize==48 && td.pxWid==768 && td.pxHei==720 ): td;
 			case _: null;
