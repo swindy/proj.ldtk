@@ -82,7 +82,7 @@ class MapEvents {
 			marks.removeChildren();
 			var atlas = editor.project.defs.getRpgTileset("Actors");
 			var images:Dynamic = null;
-			if( atlas!=null ) {
+			if( atlas!=null && !rpg.Events.isSplit(editor.project.workPath) ) {
 				try images = rpg.MapEvents.previews(editor.project.workPath)
 				catch(_) {} // An unreadable sidecar is reported on edit. Keep placement markers visible.
 			}
@@ -132,6 +132,27 @@ class MapEvents {
 		}
 		var cx = Std.int(m.levelX/SIZE), cy = Std.int(m.levelY/SIZE);
 		try {
+			if( rpg.Events.isSplit(project.workPath) ) {
+				var ids = [for(li in level.layerInstances) for(e in li.entityInstances)
+					if( e.def.identifier=="MapEvent" && gridX(e)==cx && gridY(e)==cy ) e.iid];
+				if( ids.length==0 ) throw "请先在 Events 实体层放置 MapEvent，再点选标记编辑事件页。";
+				opened = true;
+				var open = () -> rpg.Events.openTable(js.Browser.document,project.workPath,"events/map-events",ids,()->{
+					opened = false;
+					dirty = true;
+				});
+				if( editor.needSaving )
+					editor.saveForPlaytest(result -> switch result {
+						case Saved(_) if( editor.project==project && editor.curLevel==level ):
+							try open() catch(err:Dynamic) {
+								opened = false;
+								N.error(L.untranslated(StringTools.htmlEscape(Std.string(err))));
+							}
+						case _: opened = false;
+					});
+				else open();
+				return;
+			}
 			var target:EntityInstance = null;
 			for(li in level.layerInstances) for(e in li.entityInstances)
 				if( editable(e) && gridX(e)==cx && gridY(e)==cy && (target==null || e.def.identifier=="MapEvent") )

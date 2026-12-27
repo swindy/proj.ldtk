@@ -1,4 +1,4 @@
-/* LDtk panel chrome and the original entity form come from app.scss. */
+/* LDtk panel chrome and the native entity and tileset controls come from app.scss. */
 .window.panel.entityDefs.rpgDatabasePanel > .wrapper {
   width: min(1240px, calc(100vw - 48px));
   padding: 0;
@@ -29,6 +29,27 @@
 #rpgDatabase > .entityList { margin: 12px 0 12px 12px; grid-area: 2/2 }
 #rpgDatabase > .rightColumn { margin: 12px; grid-area: 2/3; min-width: 0; overflow: auto }
 #rpgDatabase > .rightColumn > * { min-width: 530px }
+#rpgDatabase > .db-tilesets {
+  grid-area: 2/2/3/-1;
+  display: grid;
+  grid-template-columns: clamp(170px, 21vw, 300px) minmax(460px, 1fr);
+  /* The project panel reserves its first row for the title. The database already has one. */
+  grid-template-rows: 0 min-content minmax(180px, 1fr);
+  column-gap: 16px;
+  padding: 12px;
+  overflow: auto;
+}
+#rpgDatabase .db-tilesets > .mainList { min-width: 0; min-height: 0 }
+#rpgDatabase .db-tilesets > .mainList > ul { min-height: 0; overflow: auto }
+#rpgDatabase .db-tilesets > dl.form { grid-template-columns: min-content minmax(0, 1fr) }
+#rpgDatabase .db-tilesets > dl.form > dd { min-width: 0 }
+#rpgDatabase .db-tilesets dl.form:not(.embed) > .tileLayout {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(52px, 1fr) auto);
+  align-items: center;
+}
+#rpgDatabase .tileLayout > input { box-sizing: border-box; width: 100% }
+#rpgDatabase .tileLayout > span { white-space: normal }
 #rpgDatabase > :is(.db-nav, .db-records, .db-detail, .db-footer) {
   font: 13px/1.4 Arial, Helvetica, "Microsoft YaHei UI", sans-serif;
   color-scheme: dark;
@@ -250,6 +271,7 @@
   #rpgDatabase .db-records { padding: 10px 8px }
   #rpgDatabase .db-detail { padding: 10px; gap: 8px }
   #rpgDatabase .db-section { padding: 8px }
+  #rpgDatabase .tileLayout > span { font-size: 12px; line-height: 1.2 }
 }
 @media (max-width: 955px) {
   #rpgDatabase .db-detail { grid-template-columns: minmax(0, 1fr) }

@@ -33,11 +33,16 @@ function extract(reader, root) {
     level.externalRelPath = dest
   }
   fs.writeFileSync(path.join(root,reader.project), JSON.stringify(project,null,2), {flag:'wx'})
+  // The standard export changes level paths, which are also part of the index.
+  const index = 'baked/render-index.json'
+  const rebake = reader.manifest.version === 2 && reader.names().includes(index)
+    ? require('./project-bake.cjs').generate(reader, project, header => archive.readLevel(header.iid))
+    : null
   for (const name of reader.names()) {
     if (name === 'manifest.json' || name === reader.project || name === entities.ENTRY) continue
     const target = path.join(root, paths.get(name) || name)
     fs.mkdirSync(path.dirname(target), {recursive:true})
-    fs.writeFileSync(target, reader.read(name), {flag:'wx'})
+    fs.writeFileSync(target, rebake && name === index ? JSON.stringify(rebake) : reader.read(name), {flag:'wx'})
   }
 }
 
@@ -293,7 +298,27 @@ function create(file) {
       }
     }
   }
-  const session = {workPath, close, importFile, save, publish, pending,
+  function saveTable(table, originalText, newText) {
+    if (!current || archive?.zip.manifest.version !== 2) throw Error('请先打开分类数据库工程')
+    const runtime = JSON.parse(archive.zip.read(archive.zip.manifest.game))
+    if (!runtime.tables.includes(table)) throw Error('未登记的数据表 · ' + table)
+    const target = path.join(root, 'game', table + '.json')
+    if (fs.readFileSync(target, 'utf8') !== originalText)
+      throw Error('数据表已更新，请重新打开后再编辑')
+    const data = JSON.parse(newText)
+    if (data?.version !== 1 || !(Array.isArray(data.rows) || data.data && typeof data.data === 'object'))
+      throw Error('数据表格式错误 · ' + table)
+    // The mounted copy is private. Only the atomic archive save publishes it.
+    try {
+      fs.writeFileSync(target, newText)
+      save(current)
+    } catch (error) {
+      fs.writeFileSync(target, originalText)
+      throw error
+    }
+  }
+  const session = {workPath, close, importFile, save, publish, pending, saveTable,
+    isSplit:()=>archive?.zip.manifest.version === 2,
     hasAtlas,materializeAtlas,releaseAtlas,atlasStats:()=>({...atlasCounts,resident:atlasFiles.size}),
     readLevel,levelPath,levelHeader,entityRows,stats:()=>({...counts})}
   sessions.set(workPath,session)
@@ -327,4 +352,14 @@ function publish(workPath,tmp,target) {
   else fs.renameSync(tmp,target)
 }
 
-module.exports = {readMain, readLevel, entityRows, materializeAtlas, create, importProject, exportJson, stageEvents, cancelEvents, publish}
+function isSplit(workPath) {
+  return !!workPath && sessions.get(path.resolve(workPath))?.isSplit() === true
+}
+
+function saveTable(workPath, table, originalText, newText) {
+  const session = sessions.get(path.resolve(workPath))
+  if (!session) throw Error('工程已关闭，请重新打开')
+  session.saveTable(table, originalText, newText)
+}
+
+module.exports = {readMain, readLevel, entityRows, materializeAtlas, create, importProject, exportJson, stageEvents, cancelEvents, publish, isSplit, saveTable}

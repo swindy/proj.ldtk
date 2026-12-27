@@ -1,22 +1,53 @@
 package ui.modal.panel;
 
 class EditTilesetDefs extends ui.modal.Panel {
-	var jList : js.jquery.JQuery;
-	var jForm : js.jquery.JQuery;
-	public var curTd : Null<data.def.TilesetDef>;
-	var search : QuickSearch;
-
+	final tilesets:TilesetDefsEditor;
+	public var curTd(get,never):Null<data.def.TilesetDef>;
+	inline function get_curTd() return tilesets?.curTd;
 
 	public function new(?selectedDef:data.def.TilesetDef) {
 		super();
 
 		loadTemplate( "editTilesetDefs", "defEditor editTilesetDefs" );
-		jList = jModalAndMask.find(".mainList ul");
-		jForm = jModalAndMask.find("dl.form");
 		linkToButton("button.editTilesets");
+		tilesets = new TilesetDefsEditor(jContent, checkBackup, selectedDef);
+	}
+
+	public function selectTileset(td:data.def.TilesetDef) {
+		tilesets.selectTileset(td);
+	}
+
+	override function onGlobalEvent(e:GlobalEvent) {
+		super.onGlobalEvent(e);
+		switch e {
+			case ProjectSettingsChanged, ProjectSelected, LevelSettingsChanged(_), LevelSelected(_):
+				close();
+			case _:
+				tilesets?.onGlobalEvent(e);
+		}
+	}
+}
+
+/** Project Tilesets controls shared by the standalone panel and the database tab. */
+class TilesetDefsEditor {
+	final editor = Editor.ME;
+	var project(get,never):data.Project;
+	inline function get_project() return editor.project;
+	public final jContent:J;
+	final jList:J;
+	final jForm:J;
+	final checkBackup:Void->Void;
+	final search:QuickSearch;
+	public var curTd(default,null):Null<data.def.TilesetDef>;
+
+	public function new(jContent:J, checkBackup:Void->Void, ?selectedDef:data.def.TilesetDef) {
+		this.jContent = jContent;
+		this.checkBackup = checkBackup;
+		jList = jContent.find(".mainList ul");
+		jForm = jContent.find("dl.form");
 
 		// Create tileset
-		jModalAndMask.find(".mainList button.create").click( function(ev) {
+		jContent.find(".mainList button.create").click( function(ev) {
 			var td = project.defs.createTilesetDef();
 			selectTileset(td);
 			editor.ge.emit( TilesetDefAdded(td) );
@@ -39,12 +70,8 @@ class EditTilesetDefs extends ui.modal.Panel {
 		editor.ge.emit( TilesetDefRemoved(old) );
 	}
 
-	override function onGlobalEvent(e:GlobalEvent) {
-		super.onGlobalEvent(e);
+	public function onGlobalEvent(e:GlobalEvent) {
 		switch e {
-			case ProjectSettingsChanged, ProjectSelected, LevelSettingsChanged(_), LevelSelected(_):
-				close();
-
 			case LayerInstancesRestoredFromHistory(_):
 				updateList();
 				updateForm();
@@ -119,12 +146,12 @@ class EditTilesetDefs extends ui.modal.Panel {
 		if( curTd==null ) {
 			jForm.hide();
 			jEmbed.hide();
-			jContent.find(".none").show();
+			jContent.children(".help.none").show();
 			return;
 		}
 
 		jForm.show();
-		jContent.find(".none").hide();
+		jContent.children(".help.none").hide();
 
 		if( curTd.isUsingEmbedAtlas() ) {
 			jForm.addClass("embed");
@@ -235,7 +262,7 @@ class EditTilesetDefs extends ui.modal.Panel {
 			},
 			true
 		);
-		jForm.find("#tags").empty().append(ted.jEditor);
+		jForm.find("#tilesetTags").empty().append(ted.jEditor);
 
 		// Tags source Enum selector
 		var jSelect = jForm.find("#tagsSourceEnumUid");

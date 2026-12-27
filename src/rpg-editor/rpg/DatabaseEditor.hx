@@ -7,12 +7,11 @@ typedef DatabaseHost = {
 	final projectPath:Void->Null<String>;
 	final saveProject:(Bool->Void)->Void;
 	final atlas:String->Null<String>;
-	final tilesets:Array<Dynamic>;
-	final openTileset:Null<Int>->Void;
+	final showProjectTab:String->Void;
 	final close:Void->Void;
 }
 
-/** One project panel. The native entity form stays mounted while editing game data. */
+/** Project definitions use the native editor. Game data stays in a separate draft. */
 class DatabaseEditor {
 	final host:DatabaseHost;
 	final root:Dynamic;
@@ -65,7 +64,7 @@ class DatabaseEditor {
 		status.setAttribute("role","status");
 		hint = node(footer,"span","db-hint");
 		action(footer,"ok","确定",()->apply(true),"confirm");
-		action(footer,"cancel","取消",host.close).title="放弃未应用的数据库修改，保留实体的即时修改";
+		action(footer,"cancel","取消",host.close).title="放弃未应用的数据库修改，保留实体和图块集的即时修改";
 		action(footer,"apply","应用",()->apply(false),"blue");
 		for( el in [nav,records,detail,footer] ) {
 			el.addEventListener("keydown",(e:Dynamic)->{
@@ -127,14 +126,15 @@ class DatabaseEditor {
 			}
 			message("已应用");
 			if( close ) host.close();
-			else if( db==null && category!="entities" ) show(category);
+			else if( db==null && !isProjectTab(category) ) show(category);
 		});
 	}
+
+	static inline function isProjectTab(id:String) return id=="entities" || id=="tilesets";
 
 	public function show(id:String) {
 		if( busy ) return;
 		category = id;
-		var entities = id=="entities";
 		var tab = nav.querySelector('[data-db-tab="'+id+'"]');
 		var old = nav.querySelector(".is-selected");
 		if( old!=null ) { old.classList.remove("is-selected"); old.removeAttribute("aria-current"); }
@@ -142,41 +142,55 @@ class DatabaseEditor {
 		tab.classList.add("is-selected");
 		tab.scrollIntoView({block:"nearest"});
 		root.dataset.category = id;
-		root.querySelector(".entityList").hidden = !entities;
-		root.querySelector(".rightColumn").hidden = !entities;
-		detail.hidden = entities;
+		detail.hidden = isProjectTab(id);
 		detail.replaceChildren();
 		records.hidden = true;
 		records.replaceChildren();
 		list = null;
 		rows = [];
 		hint.textContent = switch id {
-			case "entities": "实体即时修改工程，取消只放弃数据库草稿";
+			case "entities","tilesets": "实体和图块集直接修改工程，取消只放弃数据库草稿";
 			case "actors": "试玩读取名称、基础能力和技能。图像、职业和装备保存在数据库中";
 			case "enemies","troops": "敌人和敌群共用记录，分别编辑能力和编队奖励";
 			case "events": "公共事件在事件库中单独保存";
-			case "tilesets": "图块集由 LDtk 工程管理";
 			case "items","skills","shops": "应用到工程中的 game/database.json";
 			case "system": "试玩读取队伍、金币和战斗随机种子";
 			default: "仅保存编辑器数据，当前试玩暂未使用";
 		};
 		hint.title = hint.textContent;
 		changed();
-		if( entities ) return;
+		host.showProjectTab(id);
+		if( isProjectTab(id) ) return;
 		try {
-			if( id=="tilesets" ) rows = host.tilesets;
-			else {
-				var path = host.projectPath();
-				if( path==null ) {
-					var info = note("请先保存 LDtk 工程，再编辑游戏数据库。");
-					action(info,"save-project","保存工程",()->saveProject(()->show(category)),"blue");
-					return;
-				}
-				if( db==null ) db = new DatabaseModel(path);
-				if( id=="events" ) rows = Events.current(path).events;
-				else if( id=="system" || id=="display" ) { render(); return; }
-				else rows = db.rows(id);
+			var path = host.projectPath();
+			if( path==null ) {
+				var info = note("请先保存 LDtk 工程，再编辑游戏数据库。");
+				action(info,"save-project","保存工程",()->saveProject(()->show(category)),"blue");
+				return;
 			}
+			if( Events.isSplit(path) ) {
+				var table = switch id {
+					case "actors","classes": "actors/"+id;
+					case "items","weapons","armors": "inventory/"+id;
+					case "skills","states": "skills/"+id;
+					case "enemies": "skills/enemy-profiles";
+					case "troops": "battle/troops";
+					case "events","shops": "events/common-events";
+					case "animations": "resources/animations";
+					case "terms": "text/terms";
+					case "types": "system/types";
+					default: "system/settings";
+				};
+				hint.textContent = "分类数据在独立窗口中保存到工程";
+				hint.title = hint.textContent;
+				var info = note(DatabaseModel.label(id)+" · game/"+table+".json");
+				action(info,"split-tables","打开分类数据库",()->Events.openTable(root.ownerDocument,path,table),"blue");
+				return;
+			}
+			if( db==null ) db = new DatabaseModel(path);
+			if( id=="events" ) rows = Events.current(path).events;
+			else if( id=="system" || id=="display" ) { render(); return; }
+			else rows = db.rows(id);
 			records.hidden = false;
 			var title = node(records,"div","db-title",DatabaseModel.label(id));
 			node(title,"span","db-count",Std.string(rows.length));
@@ -223,7 +237,7 @@ class DatabaseEditor {
 		renderList();
 		list.querySelector(".is-selected")?.scrollIntoView({block:"nearest"});
 		actions.replaceChildren();
-		if( category!="tilesets" && category!="events" ) {
+		if( category!="events" ) {
 			action(actions,"add","新建",()->add(false),"blue");
 			action(actions,"copy","复制",()->add(true)).disabled = rows.length==0;
 			action(actions,"delete","删除",confirmDelete,"red").disabled = rows.length==0;
@@ -255,12 +269,6 @@ class DatabaseEditor {
 		detail.replaceChildren();
 		var row:Dynamic = rows[index];
 		switch category {
-			case "tilesets":
-				var box = note(row==null ? "尚无图块集" : row.name+" · "+row.size+" · "+row.grid+" px\n"+(row.file??""));
-				action(box,"tileset","打开图块集编辑器",()->{
-					if( db!=null && db.changed() ) { message("切换编辑器前，请先应用数据库修改",true); return; }
-					host.openTileset(row==null ? null : Std.int(row.id));
-				},"blue");
 			case "events":
 				var box = note(row==null ? "从事件库新建公共事件或生成模板。" : (row.name??row.id)+" · "+row.pages.length+" 个事件页");
 				if( row!=null ) for( page in (row.pages:Array<Dynamic>) )

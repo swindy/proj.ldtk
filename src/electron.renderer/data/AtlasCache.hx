@@ -56,7 +56,8 @@ class AtlasCache {
 				var path = editor.curLayerInstance?.getTilesetDef()?.relPath;
 				if( path!=null ) paths.set(path,true);
 			}
-			var preview = ui.Modal.getFirst(ui.modal.panel.EditTilesetDefs)?.curTd?.relPath;
+			var preview = ui.Modal.getFirst(ui.modal.panel.EditTilesetDefs)?.curTd?.relPath
+				?? ui.Modal.getFirst(ui.modal.panel.EditEntityDefs)?.previewTileset?.relPath;
 			if( preview!=null ) paths.set(preview,true);
 			// The database panel is a DOM form. Its file URLs are outside the Heaps scene.
 			if( js.Browser.document.querySelector("#rpgDatabase .db-images")!=null )

@@ -30,6 +30,28 @@ function levels(project) {
   return [...(project.levels || []), ...(project.worlds || []).flatMap(w => w.levels || [])]
 }
 
+// The split database lists table IDs, not filesystem paths. Apply the same
+// checks to a mounted ZIP and to a possibly edited working copy before save.
+function splitTables(manifest, levels, read) {
+  const runtime = json(read(manifest.game), manifest.game)
+  if (runtime?.version !== 1 || !Array.isArray(runtime.modules) ||
+      !runtime.modules.every(m => typeof m === 'string' && m) || !Array.isArray(runtime.tables))
+    throw Error('游戏入口格式错误 · ' + manifest.game)
+  if (runtime.startLevelIid != null && !levels.has(runtime.startLevelIid))
+    throw Error('游戏起始关卡不存在 · ' + runtime.startLevelIid)
+  const seen = new Set()
+  for (const id of runtime.tables) {
+    if (typeof id !== 'string' || !/^[a-z0-9_-]+\/[a-z0-9_-]+$/i.test(id) || seen.has(id.toLowerCase()))
+      throw Error('游戏数据表标识无效或重复 · ' + id)
+    seen.add(id.toLowerCase())
+    const name = 'game/' + id + '.json'
+    const table = json(read(name), name)
+    if (table?.version !== 1 || !(Array.isArray(table.rows) ||
+        (table.data != null && typeof table.data === 'object')))
+      throw Error('游戏数据表格式错误 · ' + name)
+  }
+}
+
 function checkLevel(header, level) {
   const keys = ['iid', 'identifier', 'worldX', 'worldY', 'pxWid', 'pxHei']
   if (!Array.isArray(level?.layerInstances) ||
@@ -148,8 +170,12 @@ function openArchive(zip, materialize = () => {}) {
       checkLevel(header, header)
     }
   }
-  for (const name of gameFiles.keys()) resource(name)
-  animations(zip.read('game/database.json'), resource)
+  if (zip.manifest?.version === 2) {
+    splitTables(zip.manifest, headers, name => zip.read(resource(name)))
+  } else {
+    for (const name of gameFiles.keys()) resource(name)
+    animations(zip.read('game/database.json'), resource)
+  }
   for (const key of ['hd2d', 'tilemap'])
     if (zip.manifest?.[key]) requireEntry(zip.manifest[key])
   const index = entities.open(zip)
@@ -183,7 +209,9 @@ function collect(projectPath, options = {}) {
   const index = previous ? previous.index.fork() : entities.open(null)
   const live = new Set()
   let copied = 0, written = 0
-  const manifest = {format:'ldtk-zip', version:1, project:'project.ldtk'}
+  const manifest = previous?.zip.manifest?.version === 2
+    ? {...previous.zip.manifest}
+    : {format:'ldtk-zip', version:1, project:'project.ldtk'}
   const entries = new Map()
   const imported = new Map()
   const reserved = new Set(['manifest.json', manifest.project, entities.ENTRY])
@@ -276,7 +304,9 @@ function collect(projectPath, options = {}) {
 
   // Sidecars owned by the RPG editor. Do not archive the whole parent directory
   // (it can contain unrelated projects, machine settings and LDtk backups).
-  if (options.newProject) {
+  if (manifest.version === 2) {
+    splitTables(manifest, live, name => entries.get(resource(name)))
+  } else if (options.newProject) {
     for (const [name,data] of missingGameData(entries)) add(name,data)
   } else {
     for (const name of gameFiles.keys()) {
@@ -310,6 +340,22 @@ function collect(projectPath, options = {}) {
       const asset = path.join(stage,name)
       if (fs.existsSync(asset)) add(name,fs.readFileSync(asset))
       else add(name,previous.zip.raw(name))
+    }
+    // A level or atlas may be an opaque reference to the previous ZIP. Read
+    // its contents only when rebuilding an existing v2 render index.
+    const renderIndex = 'baked/render-index.json'
+    if (manifest.version === 2 && entries.has(renderIndex)) {
+      const snapshot = {
+        names: () => Array.from(entries.keys()),
+        read(name) {
+          const value = entries.get(name)
+          if (typeof value === 'string') return Buffer.from(value)
+          return Buffer.isBuffer(value) ? value : previous.zip.read(name)
+        }
+      }
+      const baked = require('./project-bake.cjs').generate(snapshot,project,
+        header => json(snapshot.read(header.externalRelPath), header.externalRelPath))
+      entries.set(renderIndex,JSON.stringify(baked))
     }
     // Level bodies already went through reuse() for the per-save counters.
     for (const [name,value] of entries)

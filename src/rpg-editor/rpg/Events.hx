@@ -20,6 +20,14 @@ class Events {
 	public static function databaseFile(p:String):String return Path.join(Path.dirname(p), "game", "database.json");
 	public static function uuid():String return js.Lib.require("node:crypto").randomUUID();
 
+	public static function isSplit(p:String):Bool {
+		return p!=null && EventUi.asset("project-storage.cjs").isSplit(p);
+	}
+
+	public static function openTable(doc:Dynamic,p:String,table:String,?entityIids:Array<String>,?onClose:Void->Void) {
+		EventUi.asset("split-tables.cjs").open(doc,p,{table:table, entityIids:entityIids, onClose:onClose});
+	}
+
 	static function read(path:String):Dynamic return Json.parse(Fs.readFileSync(path, "utf8"));
 
 	public static function requireGameData(p:String):Void {
@@ -282,6 +290,8 @@ class Events {
 	}
 
 	public static function beforePlay(p:String):Void {
+		// A v2 save validates the split tables. The selected game handles its own package versions.
+		if( isSplit(p) ) return;
 		if (drafts.exists(p)) save(p,drafts.get(p));
 		validate(p,load(p));
 	}

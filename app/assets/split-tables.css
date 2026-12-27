@@ -1,0 +1,77 @@
+dialog.split-tables[open] {
+  display: grid;
+  grid-template-columns: clamp(215px, 26vw, 320px) minmax(350px, 1fr);
+  grid-template-rows: auto minmax(220px, 1fr) auto;
+  width: min(1160px, 96vw);
+  height: min(810px, 94vh);
+}
+.split-tables .me-bar, .split-tables .split-footer {
+  grid-column: 1 / -1;
+}
+.split-tables .split-side, .split-tables .split-main {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0,1fr);
+  gap: 8px;
+  padding: 12px;
+  min-height: 0;
+}
+.split-tables .split-main {
+  grid-template-rows: auto minmax(0,1fr);
+  padding-left: 0;
+}
+.split-tables .split-side > div, .split-tables .split-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  color: var(--label);
+}
+.split-tables .split-side span, .split-tables .split-footer span, .split-tables .split-main > div {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.split-tables .split-main > div {
+  line-height: var(--control);
+  color: var(--accent);
+  user-select: text;
+}
+.split-tables .split-side button[hidden] { display: none }
+.split-tables .split-side select {
+  background: var(--bg-dark);
+  color: white;
+  border: 1px solid var(--bg-light);
+}
+.split-tables .split-side select[size], .split-tables .split-main textarea {
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  background-image: none;
+  overflow: auto;
+}
+.split-tables .split-side option {
+  padding: 6px 8px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.split-tables .split-side select[size] option:checked {
+  background: var(--bg-light);
+  color: white;
+}
+.split-tables .split-main textarea {
+  resize: none;
+  white-space: pre;
+  padding: 10px 12px;
+  font: 14px/1.55 Consolas, "Microsoft YaHei UI", monospace;
+  tab-size: 2;
+}
+.split-tables .split-footer {
+  padding: 10px 12px;
+  background: var(--bg-dark);
+}
+.split-tables .split-footer .is-error { color: #ffac99 }

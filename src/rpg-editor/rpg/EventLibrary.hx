@@ -77,6 +77,10 @@ class EventLibrary {
 	}
 
 	public static function open(doc:js.html.Document,p:String,atlas:String->Null<String>,?onSaved:Void->Void,index=0) {
+		if( Events.isSplit(p) ) {
+			Events.openTable(doc,p,"events/common-events");
+			return;
+		}
 		var lib = new EventLibrary(p);
 		lib.show(doc,atlas,onSaved,index);
 	}

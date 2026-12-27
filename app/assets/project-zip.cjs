@@ -73,11 +73,17 @@ function validateTree() {
 
 const upgradeHint = '请先运行 node tools/upgrade-ldtk.cjs 旧工程.ldtk 新工程.ldtk'
 function validateManifest(manifest, entries, legacy = false) {
+  const split = !legacy && manifest?.version === 2
   check((manifest?.format === 'ldtk-zip' || (legacy && manifest?.format === 'ldtk-zip-prototype')) &&
-    manifest.version === 1, 'unsupported manifest · ' + upgradeHint)
+    (manifest.version === 1 || split), 'unsupported manifest · ' + upgradeHint)
   check(typeof manifest.project === 'string' && /^[^/]+\.ldtk$/i.test(manifest.project) &&
     entries.has(manifest.project), 'missing or invalid project entry')
-  if (!legacy) {
+  if (split) {
+    check(manifest.game === 'game/runtime.json' && entries.has(manifest.game),
+      'v2 manifest requires game/runtime.json')
+    check(!entries.has('game/database.json') && !entries.has('game/events.json'),
+      'v2 manifest cannot include v1 database or events')
+  } else if (!legacy) {
     const missing = ['game/database.json','game/events.json'].filter(name=>!entries.has(name))
     check(!missing.length, '工程缺少 ' + missing.join('、') + ' · ' + upgradeHint)
   }

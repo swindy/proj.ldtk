@@ -266,7 +266,6 @@ class Editor extends Page {
 		}));
 		#end
 		electron.renderer.IpcRenderer.on("playtest:exit", onPlaytestExit);
-		jMainPanel.find(".startPlaytest").before('<button class="rpgEvents" title="事件库 · 管理绑定和模板">事件库</button>');
 		jMainPanel.find(".rpgEvents").click(_ -> {
 			saveForPlaytest(result -> switch result {
 				case Saved(path):
@@ -1028,7 +1027,10 @@ class Editor extends Page {
 					new ui.modal.panel.EditEnumDefs();
 
 			case C_OpenTilesetPanel:
-				if( ui.Modal.isOpen(ui.modal.panel.EditTilesetDefs) )
+				var panel = ui.Modal.getFirst(ui.modal.panel.EditEntityDefs);
+				if( panel!=null )
+					panel.database.show("tilesets");
+				else if( ui.Modal.isOpen(ui.modal.panel.EditTilesetDefs) )
 					ui.Modal.closeAll();
 				else
 					new ui.modal.panel.EditTilesetDefs();

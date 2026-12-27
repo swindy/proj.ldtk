@@ -1,6 +1,7 @@
 package ui.modal.panel;
 
 import data.DataTypes;
+import ui.modal.panel.EditTilesetDefs.TilesetDefsEditor;
 
 class EditEntityDefs extends ui.modal.Panel {
 	static var LAST_ENTITY_ID = -1;
@@ -13,6 +14,11 @@ class EditEntityDefs extends ui.modal.Panel {
 	public var fieldsForm : FieldDefsForm;
 	var search : QuickSearch;
 	public final database:rpg.DatabaseEditor;
+	var tilesets:Null<TilesetDefsEditor>;
+	var lastTilesetUid:Null<Int>;
+	var entityTilesetsDirty = false;
+	public var previewTileset(get,never):Null<data.def.TilesetDef>;
+	inline function get_previewTileset() return tilesets?.curTd;
 
 
 	public function new(?editDef:data.def.EntityDef, initialCategory="entities") {
@@ -91,25 +97,47 @@ class EditEntityDefs extends ui.modal.Panel {
 			var path = project.filePath.full;
 			return NT.fileExists(path) && !App.ME.isInAppDir(path,true) ? project.workPath : null;
 		}
+		function saveProject(done:Bool->Void) {
+			if( isClosing() || project.isBackup() ) done(false);
+			// Blurring a tileset input can start a pixel cache rebuild just before Apply.
+			else if( ui.modal.Progress.hasAny() )
+				js.Browser.window.requestAnimationFrame(_ -> saveProject(done));
+			else if( !editor.needSaving && savedPath()!=null ) done(true);
+			else editor.saveForPlaytest(result->switch result {
+				case Saved(_): done(true);
+				case _: done(false);
+			});
+		}
 		database = new rpg.DatabaseEditor(jContent.get(0),initialCategory,{
 			projectPath:savedPath,
 			atlas:editor.rpgAtlasUrl,
-			tilesets:[for( td in project.defs.tilesets ) {
-				id:td.uid, name:td.identifier, file:td.relPath,
-				size:td.pxWid+" × "+td.pxHei, grid:td.tileGridSize
-			}],
-			openTileset:uid->{ new EditTilesetDefs(project.defs.getTilesetDef(uid)); },
-			saveProject:done->{
-				if( project.isBackup() ) done(false);
-				else if( !editor.needSaving && savedPath()!=null ) done(true);
-				else editor.saveForPlaytest(result->switch result {
-					case Saved(_): done(true);
-					case _: done(false);
-				});
-			},
+			showProjectTab:showProjectTab,
+			saveProject:saveProject,
 			close:close
 		});
 		checkBackup();
+	}
+
+	function showProjectTab(id:String) {
+		jContent.children(".entityList, .rightColumn").prop("hidden", id!="entities");
+		jModalAndMask.toggleClass("editTilesetDefs", id=="tilesets");
+		if( id=="tilesets" && tilesets==null ) {
+			var jTab = new J('<section class="db-tilesets" aria-label="图块集"/>').appendTo(jContent);
+			jTab.append(JsTools.getHtmlTemplate("editTilesetDefs"));
+			jTab.children("h2").remove();
+			JsTools.parseComponents(jTab);
+			tilesets = new TilesetDefsEditor(jTab, checkBackup, project.defs.getTilesetDef(lastTilesetUid));
+		}
+		else if( id!="tilesets" && tilesets!=null ) {
+			// Release the atlas canvas while other tabs are active.
+			lastTilesetUid = tilesets.curTd?.uid;
+			tilesets.jContent.remove();
+			tilesets = null;
+		}
+		if( id=="entities" && entityTilesetsDirty ) {
+			entityTilesetsDirty = false;
+			selectEntity(curEntity);
+		}
 	}
 
 
@@ -136,11 +164,14 @@ class EditEntityDefs extends ui.modal.Panel {
 
 	override function onGlobalEvent(e:GlobalEvent) {
 		super.onGlobalEvent(e);
+		tilesets?.onGlobalEvent(e);
 		switch e {
 			case ProjectSettingsChanged, LevelSettingsChanged(_), LevelSelected(_):
 				close();
 
 			case ProjectSelected:
+				if( tilesets!=null )
+					tilesets.selectTileset(project.defs.getTilesetDef(tilesets.curTd?.uid) ?? project.defs.tilesets[0]);
 				updatePreview();
 				updateEntityForm();
 				updateFieldsForm();
@@ -161,6 +192,9 @@ class EditEntityDefs extends ui.modal.Panel {
 
 			case EntityDefSorted, FieldDefSorted:
 				updateEntityList();
+
+			case TilesetDefAdded(_), TilesetDefChanged(_), TilesetDefRemoved(_), TilesetDefSorted, TilesetImageLoaded(_,_):
+				entityTilesetsDirty = true;
 
 			case FieldDefAdded(_), FieldDefRemoved(_), FieldDefChanged(_):
 				updateEntityList();
@@ -190,16 +224,15 @@ class EditEntityDefs extends ui.modal.Panel {
 		ui.Tip.clear();
 		jEntityForm.find("*").off(); // cleanup event listeners
 
-		var jAll = jEntityForm.add( jPreview );
-		var jAll = jEntityForm.add( jContent.find(".collapser") );
+		var jAll = jEntityForm.add( jPreview ).add( jContent.find(".rightColumn .collapser") );
 		if( curEntity==null ) {
 			jAll.css("visibility","hidden");
-			jContent.find(".none").show();
+			jContent.find(".rightColumn > .help.none").show();
 			return;
 		}
 
 		jAll.css("visibility","visible");
-		jContent.find(".none").hide();
+		jContent.find(".rightColumn > .help.none").hide();
 
 
 		// Identifier
