@@ -159,7 +159,7 @@
 - 可增删的表用列表上方的「＋」新建记录。右键单击记录或点行尾菜单，可复制、剪切、粘贴、生成副本或删除。复制和剪切只在同一张表内生效，粘贴到所选记录之后。清空搜索后可拖动排序。固定编号只读，地图事件的实例由地图工具创建。删除前检查表内和跨表引用。
 - 切换分类会保留草稿。「应用」或 Ctrl+S 一次写入所有有改动的分表。「确定」保存并关闭，「取消」放弃尚未应用的数据库修改。实体、图块集的即时修改独立于数据库草稿。保存冲突或写入失败时保留草稿。
 
-面板由 `DatabaseEditor.hx` 驱动，`split-form.cjs` 生成字段控件，`split-database.cjs` 管理工作副本，通过 `project-storage.cjs` 的 `saveTables` 一次打包。保存和试玩前检查必填属性、数值范围、嵌套指令和跨表引用。可用 `tests/playtest/split-runtime.test.cjs` 调用当前 Game 的 Haxe 加载器，用 `tests/playtest/database-v2.cjs` 在临时副本中验证 Campaign117 的三栏编辑和保存。
+面板由 `DatabaseEditor.hx` 驱动，`SplitForm.hx` 生成字段控件，`SplitDatabase.hx` 管理工作副本，通过 `ProjectStorage.saveTables` 一次打包。保存和试玩前检查必填属性、数值范围、嵌套指令和跨表引用。可用 `tests/playtest/split-runtime.test.cjs` 调用当前 Game 的 Haxe 加载器，用 `tests/playtest/database-v2.cjs` 在临时副本中验证 Campaign117 的三栏编辑和保存。
 
 #### V1 单表工程
 
@@ -223,9 +223,9 @@ node tools/create-npc.mjs --village
 回到 E 根运行以下命令。village.cjs 在隔离副本上点击「事件库 → 村庄模板 → 保存」，执行两次 F6。设置环境变量 TUN_MERCHANT=1 时改为商店和战斗示例。window.cjs 另验地图修改、F5 和指定格试玩。
 
 ```powershell
-node --test tests/playtest/*.test.cjs
-app/node_modules/electron/dist/electron.exe tests/playtest/village.cjs D:/workspace-unity/proj.tun
-app/node_modules/electron/dist/electron.exe tests/playtest/window.cjs D:/workspace-unity/proj.tun
+npm --prefix app test
+node app/node_modules/electron/cli.js tests/playtest/village.cjs D:/workspace-unity/proj.tun
+node app/node_modules/electron/cli.js tests/playtest/window.cjs D:/workspace-unity/proj.tun
 ```
 
 database.cjs 另用临时工程验证数据库操作，然后调用 R 的 Game/src/game/Database.hx 加载保存结果并初始化队伍。设置 MAP_DB_CAPTURE 为本地 PNG 绝对路径可以保存角色、实体和窄窗口截图。设置 MAP_DB_PLAYTEST=1 会在编辑后按 F6 启动开发版 tun-game.exe，检查独立窗口里的队伍和初始金币。
@@ -233,8 +233,8 @@ database.cjs 另用临时工程验证数据库操作，然后调用 R 的 Game/s
 单独回归地图事件时，先确保 LDtk 主进程和渲染进程均按 debug 编译，二者需使用相同的设置目录。在 R 的 Game 目录运行 `haxe -cp src -cp test-src --run MapEventTest` 并构建开发窗口。回到 E 根目录执行以下命令。设置 MAP_EVENT_EXTERNAL=1 可测试外部关卡，两种模式都使用临时地图、配置和 WebView2 用户目录。
 
 ```powershell
-app/node_modules/electron/dist/electron.exe tests/playtest/map-event.cjs D:/workspace-unity/proj.tun
-app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/workspace-unity/proj.tun
+node app/node_modules/electron/cli.js tests/playtest/map-event.cjs D:/workspace-unity/proj.tun
+node app/node_modules/electron/cli.js tests/playtest/database.cjs D:/workspace-unity/proj.tun
 ```
 
 ### 手动试玩与打包

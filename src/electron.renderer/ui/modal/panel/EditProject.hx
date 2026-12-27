@@ -23,7 +23,7 @@ class EditProject extends ui.modal.Panel {
 		});
 		linkToButton("button.editProject");
 
-		var runtime:Dynamic = js.Syntax.code("require('./playtest.cjs')").settings(Settings.getDir(), project.iid, project.filePath.full);
+		var runtime = rpg.playtest.PlaytestSettings.settings(Settings.getDir(), project.iid, project.filePath.full);
 		var exe = jContent.find(".runtimeExe");
 		var root = jContent.find(".runtimeRoot");
 		var status = jContent.find(".runtimeStatus");

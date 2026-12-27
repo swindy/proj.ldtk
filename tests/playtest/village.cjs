@@ -1,4 +1,5 @@
-// Run via app/node_modules/electron/dist/electron.exe from repository root.
+// Run via node app/node_modules/electron/cli.js from the repository root.
+require('./electron-output.cjs')
 const {app} = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')

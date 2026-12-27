@@ -184,8 +184,7 @@ class Editor extends Page {
 
 	function hasRuntime():Bool {
 		try {
-			var runtime:Dynamic = js.Syntax.code("require('./playtest.cjs')");
-			return runtime.settings(Settings.getDir(),project.iid,project.filePath.full).get()!=null;
+			return rpg.playtest.PlaytestSettings.settings(Settings.getDir(),project.iid,project.filePath.full).get()!=null;
 		} catch(_) return false;
 	}
 

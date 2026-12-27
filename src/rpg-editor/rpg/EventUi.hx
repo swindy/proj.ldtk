@@ -5,11 +5,8 @@ import js.node.Path;
 
 class EventUi {
 	public static function assetsDir():String {
-		#if editor
-		return Path.dirname(js.Syntax.code("require.resolve('./playtest.cjs')"));
-		#else
-		return Path.resolve(js.Node.process.cwd(),"app/assets");
-		#end
+		// Both Electron entrypoints and the compiled Node API live next to the assets.
+		return js.Node.__dirname;
 	}
 
 	public static function asset(name:String):Dynamic {

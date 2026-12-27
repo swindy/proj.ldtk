@@ -1,5 +1,10 @@
 package rpg;
 
+import rpg.split.SplitDatabase;
+import rpg.split.SplitEvents;
+import rpg.split.SplitForm;
+import rpg.split.SplitTables;
+
 import rpg.EventUi.node;
 import rpg.EventUi.button;
 import js.jquery.JQuery as J;
@@ -25,8 +30,7 @@ class DatabaseEditor {
 	final hint:Dynamic;
 	final selected:Map<String,Int> = [];
 	var db:Null<DatabaseModel>;
-	var split:Dynamic;
-	var runtimeTables:Dynamic;
+	var split:Null<SplitDatabase>;
 	var table:String;
 	var view:Null<String>;
 	var tableSearch:Dynamic;
@@ -52,14 +56,13 @@ class DatabaseEditor {
 		nav.setAttribute("aria-label","数据库分类");
 		var path = host.projectPath();
 		if( Events.isSplit(path) ) {
-			split = EventUi.asset("split-database.cjs").create(path);
-			runtimeTables = EventUi.asset("split-tables.cjs").runtimeTables;
+			split = SplitDatabase.create(path);
 			root.classList.add("db-split");
 			tableSearch = node(node(nav,"div","db-filter"),"input");
 			tableSearch.type = "search";
 			tableSearch.placeholder = "筛选分类";
 			tableSearch.oninput = _->filterTabs();
-			var tabs:Array<{id:String,group:String,label:String,table:String,?view:Bool}> = split.tabs;
+			var tabs = split.tabs;
 			var group = "";
 			var section:Dynamic = null;
 			for( c in tabs ) {
@@ -110,8 +113,8 @@ class DatabaseEditor {
 			tab.title = path==null ? label : label+" · game/"+path+".json";
 		}
 		if( path!=null ) {
-			tab.dataset.runtime = runtimeTables.has(path) ? "direct" : "reference";
-			tab.title += runtimeTables.has(path) ? " · 试玩读取" : " · 辅助配置，试玩不直接读取";
+			tab.dataset.runtime = SplitTables.runtimeTables.has(path) ? "direct" : "reference";
+			tab.title += SplitTables.runtimeTables.has(path) ? " · 试玩读取" : " · 辅助配置，试玩不直接读取";
 		}
 		var icon = switch id {
 			case "actors","enemies","entities": "entity";
@@ -238,7 +241,7 @@ class DatabaseEditor {
 		records.replaceChildren();
 		rows = [];
 		hint.textContent = split!=null && !isProjectTab(id)
-			? (runtimeTables.has(table) ? "试玩读取" : "辅助配置，试玩不直接读取")+"  ·  game/"+table+".json  ·  Ctrl+S 应用全部修改" : switch id {
+			? (SplitTables.runtimeTables.has(table) ? "试玩读取" : "辅助配置，试玩不直接读取")+"  ·  game/"+table+".json  ·  Ctrl+S 应用全部修改" : switch id {
 			case "entities","tilesets": "实体和图块集直接修改工程，取消只放弃数据库草稿";
 			case "actors": "试玩读取名称、基础能力和技能。图像、职业和装备保存在数据库中";
 			case "enemies","troops": "敌人和敌群共用记录，分别编辑能力和编队奖励";
@@ -487,9 +490,9 @@ class DatabaseEditor {
 			}
 			else if( isEventTable() ) {
 				EventUi.styles(root.ownerDocument,"split-events");
-				EventUi.asset("split-events.cjs").summary(detail,table=="events/common-events",row,editEvent,split);
+				SplitEvents.summary(detail,table=="events/common-events",row,editEvent,split);
 			}
-			else EventUi.asset("split-form.cjs").render(detail,split,table,row,{
+			else SplitForm.render(detail,split,table,row,{
 				changed:changed, refresh:render,
 				view:view,
 				showMember:(targetTable:String,member:Dynamic)->{

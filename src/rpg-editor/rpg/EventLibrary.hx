@@ -1,5 +1,8 @@
 package rpg;
 
+import rpg.split.SplitDatabase;
+import rpg.split.SplitEvents;
+
 import rpg.EventUi.node;
 import rpg.EventUi.button;
 import rpg.EventUi.clone;
@@ -78,13 +81,13 @@ class EventLibrary {
 
 	public static function open(doc:js.html.Document,p:String,atlas:String->Null<String>,?onSaved:Void->Void,index=0) {
 		if( Events.isSplit(p) ) {
-			var db:Dynamic = EventUi.asset("split-database.cjs").create(p);
+			var db = SplitDatabase.create(p);
 			var dialog = node(doc.body,"dialog");
 			dialog.id = "rpgEvents";
 			EventUi.attach(dialog);
 			EventUi.isolate(dialog);
 			EventUi.styles(doc,"split-events");
-			try EventUi.asset("split-events.cjs").library(dialog,db,
+			try SplitEvents.library(dialog,db,
 				(row:Dynamic,save:Dynamic->Void)->editSplit(doc,db,true,row,atlas,false,save),onSaved,index)
 			catch( e:Dynamic ) {
 				dialog.remove();

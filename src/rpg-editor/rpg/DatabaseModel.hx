@@ -1,5 +1,7 @@
 package rpg;
 
+import rpg.storage.ProjectStorage;
+
 import js.lib.Error;
 import js.node.Fs;
 import haxe.Json;
@@ -188,7 +190,7 @@ class DatabaseModel {
 		var output = Json.stringify(data,null,"  ")+"\n";
 		try {
 			Fs.writeFileSync(temp,output,{flag:"wx",encoding:"utf8"});
-			EventUi.asset("project-storage.cjs").publish(path,temp,dest);
+			ProjectStorage.publish(path,temp,dest);
 		}
 		catch(e:Dynamic) {
 			if( Fs.existsSync(temp) ) Fs.unlinkSync(temp);

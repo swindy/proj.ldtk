@@ -1,5 +1,9 @@
 package rpg;
 
+import rpg.split.SplitDatabase;
+import rpg.split.SplitValidate;
+import rpg.storage.ProjectStorage;
+
 import haxe.Json;
 import js.lib.Error;
 import js.node.Fs;
@@ -21,7 +25,7 @@ class Events {
 	public static function uuid():String return js.Lib.require("node:crypto").randomUUID();
 
 	public static function isSplit(p:String):Bool {
-		return p!=null && EventUi.asset("project-storage.cjs").isSplit(p);
+		return p!=null && ProjectStorage.isSplit(p);
 	}
 
 	static function read(path:String):Dynamic return Json.parse(Fs.readFileSync(path, "utf8"));
@@ -60,7 +64,6 @@ class Events {
 			return page.MapEvents.entities(project);
 		}
 		#end
-		final storage:Dynamic = EventUi.asset("project-storage.cjs");
 		final rows:Array<Dynamic> = [];
 		final project = read(p);
 		final defs:Array<Dynamic> = project.defs?.entities;
@@ -71,12 +74,12 @@ class Events {
 		if (levels.length == 0 && project.worlds != null)
 			levels = [for (world in (project.worlds:Array<Dynamic>)) for (level in (world.levels:Array<Dynamic>)) level];
 		for (level in levels) {
-			var cached:Array<Dynamic> = storage.entityRows(p,level.iid);
+			var cached:Array<Dynamic> = ProjectStorage.entityRows(p,level.iid);
 			var data:Dynamic = null;
 			if (cached == null) {
-				data = storage.readLevel(p,level);
+				data = ProjectStorage.readLevel(p,level);
 				// Read the body only when the optional entity index lacks this level.
-				cached = storage.entityRows(p,level.iid);
+				cached = ProjectStorage.entityRows(p,level.iid);
 			}
 			if (cached != null) {
 				appendEntities(rows,level.identifier,level.iid,cached);
@@ -261,9 +264,8 @@ class Events {
 		validate(p,data,rows);
 		final target = file(p);
 		final tmp = target + "." + uuid() + ".tmp";
-		final storage:Dynamic = EventUi.asset("project-storage.cjs");
 		function cleanup() {
-			storage.cancelEvents(p,tmp);
+			ProjectStorage.cancelEvents(p,tmp);
 			if (Fs.existsSync(tmp)) Fs.unlinkSync(tmp);
 		}
 		try Fs.writeFileSync(tmp,Json.stringify(data,null,"  ") + "\n",{flag:FsOpenFlag.WriteCheck})
@@ -271,11 +273,11 @@ class Events {
 			if (error.code != "EEXIST") cleanup();
 			throw error;
 		}
-		storage.stageEvents(p,tmp);
+		ProjectStorage.stageEvents(p,tmp);
 		return {
 			commit:() -> {
 				drafts.set(p,data);
-				storage.publish(p,tmp,target);
+				ProjectStorage.publish(p,tmp,target);
 				drafts.remove(p);
 			},
 			cancel:cleanup
@@ -293,7 +295,7 @@ class Events {
 
 	public static function beforePlay(p:String):Void {
 		if( isSplit(p) ) {
-			EventUi.asset("split-validate.cjs").beforePlay(EventUi.asset("split-database.cjs").create(p));
+			SplitValidate.beforePlay(SplitDatabase.create(p));
 			return;
 		}
 		if (drafts.exists(p)) save(p,drafts.get(p));

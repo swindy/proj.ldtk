@@ -9,8 +9,10 @@ class ElectronMain {
 	static var settings : Settings;
 
 	static function main() {
+		// Desktop tooling needs the same constructor that owns the IPC handlers.
+		js.Node.module.exports.PlaytestProcess = rpg.playtest.PlaytestProcess;
 		#if debug
-		Settings.testDir = js.Syntax.code("require('./playtest-cli.cjs').install({0},{1},{2})",App,IpcMain,process.argv);
+		Settings.testDir = rpg.playtest.PlaytestCli.install(App,IpcMain,process.argv);
 		#end
 		settings = new Settings();
 
@@ -31,7 +33,7 @@ class ElectronMain {
 		});
 
 		initIpcBindings();
-		js.Syntax.code("require('./playtest-process.cjs').install({0},{1},{2})", App, IpcMain, Settings.getDir());
+		rpg.playtest.PlaytestProcess.install(App, IpcMain, Settings.getDir());
 	}
 
 

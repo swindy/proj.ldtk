@@ -1,6 +1,7 @@
 'use strict'
-// app/node_modules/electron/dist/electron.exe tests/playtest/database-v2.cjs D:/workspace-unity/proj.tun
+// node app/node_modules/electron/cli.js tests/playtest/database-v2.cjs D:/workspace-unity/proj.tun
 // Optional MAP_DB_CAPTURE=<absolute path>.png also captures narrow and battle views.
+require('./electron-output.cjs')
 const {app}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
 const {setTimeout:wait}=require('node:timers/promises')

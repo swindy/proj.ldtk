@@ -9,9 +9,10 @@
 
 ## 升级旧工程
 
-在编辑器仓库根目录运行以下命令。第一个参数是旧工程的主文件，第二个参数是尚不存在的目标文件。路径可以包含空格和中文。
+在编辑器仓库根目录运行以下命令。首次使用独立工具或修改 Haxe 源码后，先用 `haxe rpg.hxml` 编译 Node 接口。编译渲染器时也会自动执行这一步。升级命令的第一个参数是旧工程的主文件，第二个参数是尚不存在的目标文件。路径可以包含空格和中文。
 
 ```powershell
+haxe rpg.hxml
 node tools/upgrade-ldtk.cjs "D:/Maps/旧工程.ldtk" "D:/Maps/新工程.ldtk"
 ```
 
@@ -101,20 +102,22 @@ LDtk 地图运行时按可见且有图块的图层读取地形图集。普通试
 
 ## 验证
 
+工程存储、试玩和分表编辑的源码分别在 `src/rpg-editor/rpg/storage`、`playtest` 和 `split`。主进程与渲染器直接编译所需的 Haxe 类。独立工具通过 `RpgApi.hx` 生成的 `app/assets/rpg-api.js` 共用同一个工程会话。原来的 `.cjs` 路径仅转发模块导出，保留现有工具的调用方式。
+
 在编辑器仓库根目录执行以下命令。最后一条使用本机工程和游戏程序路径，仅在临时目录中执行保存和试玩。
 
 ```powershell
-node --test tests/playtest/*.test.cjs
+npm --prefix app test
 haxe main.debug.hxml
 haxe renderer.debug.hxml
 node tests/playtest/archive-cli.cjs
 node tests/playtest/archive-cli.cjs app/extraFiles/packedSamples/WorldMap_Free_layout.ldtk --cache-only
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --cache-only
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --atlas-only
-app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/workspace-unity/proj.tun
-app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/workspace-unity/proj.tun --missing
-app/node_modules/electron/dist/electron.exe tests/playtest/database-v2.cjs D:/workspace-unity/proj.tun
-app/node_modules/electron/dist/electron.exe tests/playtest/map-event-v2.cjs D:/workspace-unity/proj.tun
+node app/node_modules/electron/cli.js tests/playtest/database.cjs D:/workspace-unity/proj.tun
+node app/node_modules/electron/cli.js tests/playtest/database.cjs D:/workspace-unity/proj.tun --missing
+node app/node_modules/electron/cli.js tests/playtest/database-v2.cjs D:/workspace-unity/proj.tun
+node app/node_modules/electron/cli.js tests/playtest/map-event-v2.cjs D:/workspace-unity/proj.tun
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun D:/workspace-unity/proj.tun/Game/src-tauri/target/release/tun-game.exe
 ```
 

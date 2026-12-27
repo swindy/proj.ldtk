@@ -1,5 +1,6 @@
 'use strict'
-// app/node_modules/electron/dist/electron.exe tests/playtest/map-event-v2.cjs D:/workspace-unity/proj.tun
+// node app/node_modules/electron/cli.js tests/playtest/map-event-v2.cjs D:/workspace-unity/proj.tun
+require('./electron-output.cjs')
 const {app} = require('electron')
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const {setTimeout:wait} = require('node:timers/promises')

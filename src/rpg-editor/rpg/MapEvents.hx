@@ -1,5 +1,8 @@
 package rpg;
 
+import rpg.split.SplitDatabase;
+import rpg.split.SplitMapEvents;
+
 import haxe.Json;
 import js.lib.Error;
 import js.lib.Promise;
@@ -38,8 +41,8 @@ class MapEvents {
 	public static function session(o:Dynamic):Dynamic {
 		final p:String = o.path, iid:String = o.iid;
 		if (Events.isSplit(p)) {
-			o.split ??= EventUi.asset("split-database.cjs").create(p);
-			return EventUi.asset("split-map-events.cjs").session(o);
+			o.split ??= SplitDatabase.create(p);
+			return SplitMapEvents.session(o);
 		}
 		var data = Events.current(p);
 		var rows:Array<Dynamic> = o.rows;
@@ -128,7 +131,7 @@ class MapEvents {
 		final split = Events.isSplit(p);
 		final data:Dynamic = split ? null : Events.current(p);
 		final events:Array<Dynamic> = split
-			? EventUi.asset("split-database.cjs").create(p).rows("events/map-events")
+			? SplitDatabase.create(p).rows("events/map-events")
 			: data.events;
 		final graphics:Map<String,Dynamic> = [];
 		for (event in events) {
@@ -167,7 +170,7 @@ class MapEvents {
 
 	/** Several instances may share a trigger cell but own different pages. */
 	static function pick(doc:js.html.Document,o:Dynamic,ids:Array<String>,extra:Array<String>):Dynamic {
-		o.split = EventUi.asset("split-database.cjs").create(o.path);
+		o.split = SplitDatabase.create(o.path);
 		final events:Array<Dynamic> = o.split.rows("events/map-events");
 		final picker = EventUi.node(doc.body,"dialog","me-popup me-form");
 		EventUi.attach(picker);

@@ -1,6 +1,7 @@
 'use strict'
 // 从编辑器根目录执行，两个参数依次为游戏仓库根目录和测试输出目录。
-// app/node_modules/electron/dist/electron.exe tests/playtest/campaign-v2.cjs D:/workspace-unity/proj.tun <output>
+// node app/node_modules/electron/cli.js tests/playtest/campaign-v2.cjs D:/workspace-unity/proj.tun <output>
+require('./electron-output.cjs')
 const {app}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
 const wait=ms=>new Promise(done=>setTimeout(done,ms))
@@ -25,7 +26,7 @@ process.argv=[process.execPath,project]
 const data=JSON.parse(require(path.resolve('app/assets/project-storage.cjs')).readMain(project))
 const {settings}=require(path.resolve('app/assets/playtest.cjs'))
 settings(path.join(resources,'settings'),data.iid,project).set(path.join(repo,'Game/src-tauri/target/release/tun-game.exe'),tmp)
-const {PlaytestProcess}=require(path.resolve('app/assets/playtest-process.cjs'))
+const {PlaytestProcess}=require(path.resolve('app/assets/main.js'))
 let result,manager
 const start=PlaytestProcess.prototype.start
 PlaytestProcess.prototype.start=function(req,...args){
@@ -84,4 +85,3 @@ app.on('browser-window-created',(_,win)=>{
  })
 })
 setTimeout(()=>{log('TIMEOUT');manager?.stop();app.exit(1)},170000).unref()
-require(path.resolve('app/assets/main.js'))

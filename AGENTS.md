@@ -4,6 +4,12 @@
 - LDtk is a Haxe (4.3.x in CI) + Electron desktop 2D level editor.
 - Renderer is a Heaps app; main process is Electron. No automated unit-test suite in-repo (`tests/` holds sample `.ldtk` projects/assets for manual scenarios).
 
+## Haxe implementation rule
+- Implement all new or changed project logic in Haxe (`.hx`), including editor UI, Electron main-process behavior, storage, playtesting, tools, and tests. Do not write logic directly in `.js`, `.cjs`, `.mjs`, or inline JavaScript.
+- Use Haxe externs and typed bindings such as `hxnodejs` for Node.js, Electron, and third-party APIs. Keep any unavoidable JavaScript interop minimal. Never embed application logic in `js.Syntax.code` or similar escape hatches.
+- Keep existing CommonJS compatibility entrypoints limited to forwarding exports from compiled Haxe. For the RPG modules, maintain exports in `src/rpg-editor/RpgApi.hx` and rebuild with `haxe rpg.hxml`.
+- Never hand-edit generated JavaScript such as `app/assets/main.js`, `app/assets/js/renderer.js`, or `app/assets/rpg-api.js`. Change the Haxe source and recompile.
+
 ## Setup / build commands
 - Install Haxe libs from repo root: `haxe setup.hxml` (installs git haxelibs, including `ldtk-haxe-api`).
 - Install Node deps from `app/`: `npm i` (or `npm install`).

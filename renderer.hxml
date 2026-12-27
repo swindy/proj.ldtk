@@ -23,4 +23,5 @@
 --macro MacroTools.dumpBuildVersionToFile()
 --macro MacroTools.buildLatestReleaseNotes()
 --macro Assets.enableXmlFonts()
+-cmd haxe rpg.hxml
 -cmd node tools/pack-samples.cjs

@@ -1,5 +1,8 @@
 package rpg;
 
+import rpg.split.SplitCommands;
+import rpg.split.SplitEvents;
+
 import haxe.Json;
 import js.html.ButtonElement;
 import js.html.DialogElement;
@@ -61,7 +64,6 @@ class MapEventDialog {
 	final options:Dynamic;
 	final split:Dynamic;
 	final common:Bool;
-	final splitUi:Dynamic;
 	final dialog:DialogElement;
 	final history:Array<Snapshot> = [];
 	final redo:Array<Snapshot> = [];
@@ -83,7 +85,6 @@ class MapEventDialog {
 		this.options = options;
 		split = options.split;
 		common = options.common == true;
-		splitUi = split==null ? null : EventUi.asset("split-events.cjs");
 		event = copy(options.event);
 		exists = options.existing == true;
 		dialog = cast node(doc.body,"dialog");
@@ -237,7 +238,7 @@ class MapEventDialog {
 				invalid.reportValidity();
 				return false;
 			}
-			try splitUi.validate(event,common,split)
+			try SplitEvents.validate(event,common,split)
 			catch( e:Dynamic ) {
 				if( e?.pageIndex != null && e.pageIndex != pageIndex ) {
 					pageIndex = e.pageIndex;
@@ -520,7 +521,7 @@ class MapEventDialog {
 		}
 		final tests = panel("出现条件","me-conditions");
 		tests.title = "全部条件满足时出现。多个事件页同时满足时，优先执行编号最大的页。";
-		if( split!=null ) splitUi.conditions(tests,page,split,editField);
+		if( split!=null ) SplitEvents.conditions(tests,page,split,editField);
 		else conditions(tests,page);
 		final box = panel("图像","me-graphic");
 		final view = button(box,"graphic","",() -> pickGraphic(page));
@@ -567,9 +568,9 @@ class MapEventDialog {
 		select(panel("触发条件","me-trigger"),"trigger",split==null ? triggers : splitTriggers,page.trigger,
 			v -> change(() -> {
 				page.trigger=v;
-				if( split!=null ) splitUi.setTrigger(page);
+				if( split!=null ) SplitEvents.setTrigger(page);
 			},split!=null));
-		if( split!=null ) splitUi.pageOptions(parent,page,event,split,editField);
+		if( split!=null ) SplitEvents.pageOptions(parent,page,event,split,editField);
 	}
 
 	function header(page:EventPage) {
@@ -590,12 +591,12 @@ class MapEventDialog {
 		input(node(fields,"label",null,"名称"),"name",event.name,v -> event.name=v);
 		input(node(fields,"label",null,"备注"),"note",event.note,v -> event.note=v);
 		if( common && event.pages==null ) {
-			splitUi.commonHeader(fields,event,split,editField);
+			SplitEvents.commonHeader(fields,event,split,editField);
 			return;
 		}
 		final pages = event.pages;
 		final tools = node(fields,"div","me-actions");
-		function emptyPage():EventPage return split!=null ? splitUi.blankPage(common) : blank();
+		function emptyPage():EventPage return split!=null ? SplitEvents.blankPage(common) : blank();
 		function copiedPage():EventPage return common ? commonClipboard : split!=null ? splitClipboard : clipboard;
 		button(tools,"new-page","新建事件页",() -> change(() -> {
 			pageIndex = pages.length;
@@ -660,8 +661,8 @@ class MapEventDialog {
 		header(page);
 		final body = node(dialog,"div","me-body");
 		final left = node(body,"div","me-left me-form");
-		if( common ) splitUi.commonDetails(left,event,split,editField,page);
-		else if( page==null ) splitUi.pageOptions(left,null,event,split,editField);
+		if( common ) SplitEvents.commonDetails(left,event,split,editField,page);
+		else if( page==null ) SplitEvents.pageOptions(left,null,event,split,editField);
 		else details(left,page);
 		final right = node(body,"section","me-right");
 		final title = node(right,"div","me-section-title");
@@ -681,9 +682,9 @@ class MapEventDialog {
 			var source:Dynamic = event;
 			if( !program && page==null ) {
 				node(content,"p","me-hint","此事件没有事件页。可保留位置锚点，或新建事件页来添加指令。");
-				button(content,"add-page","新建事件页",()->change(()->event.pages.push(splitUi.blankPage(common))));
+				button(content,"add-page","新建事件页",()->change(()->event.pages.push(SplitEvents.blankPage(common))));
 			}
-			else EventUi.asset("split-commands.cjs").render(content,program ? source.program : page.commands,{
+			else SplitCommands.render(content,program ? source.program : page.commands,{
 				db:split, common:common, sourceEntityIid:common ? null : source.entityIid,
 				trigger:page?.trigger, toolbar:toolbar, change:change
 			});

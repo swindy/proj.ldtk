@@ -1,0 +1,4 @@
+-cp src/rpg-editor
+-lib hxnodejs
+-main RpgApi
+-js app/assets/rpg-api.js

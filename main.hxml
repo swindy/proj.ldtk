@@ -1,9 +1,11 @@
 -cp src/electron.common
 -cp src/electron.main
+-cp src/rpg-editor
 -cp src/externs
 
 -lib deepnightLibs
 -lib electron
+-lib hxnodejs
 
 -main ElectronMain
 -dce full
