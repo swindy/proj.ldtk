@@ -2,6 +2,9 @@ package rpg;
 
 import rpg.EventUi.node;
 import rpg.EventUi.button;
+import js.jquery.JQuery as J;
+import ui.modal.ContextMenu;
+import sortablejs.Sortable;
 
 typedef DatabaseHost = {
 	final projectPath:Void->Null<String>;
@@ -31,8 +34,12 @@ class DatabaseEditor {
 	var rows:Array<Dynamic> = [];
 	var index = 0;
 	var list:Dynamic;
-	var search:Dynamic;
+	var quick:ui.QuickSearch;
+	var filter = "";
 	var actions:Dynamic;
+	var editable = false;
+	// A cut is a pending move. No record or dependent data is removed on cut.
+	var clipboard:Null<{table:String,row:Dynamic,cut:Bool}>;
 	var busy = false;
 
 	public function new(content:Dynamic,initial:String,host:DatabaseHost) {
@@ -166,8 +173,7 @@ class DatabaseEditor {
 		if( list!=null ) {
 			var active = list.querySelector(".is-selected");
 			if( active!=null && rows[index]!=null ) {
-				active.lastChild.textContent = rowName(rows[index]);
-				active.title = rowName(rows[index])+" · "+rowId(rows[index]);
+				updateLabel(active,index);
 			}
 		}
 	}
@@ -202,6 +208,13 @@ class DatabaseEditor {
 
 	static inline function isProjectTab(id:String) return id=="entities" || id=="tilesets";
 
+	public function disposeList() {
+		if( list!=null ) Sortable.get(list)?.destroy();
+		list = null;
+		quick = null;
+		filter = "";
+	}
+
 	public function show(id:String) {
 		if( busy ) return;
 		category = id;
@@ -221,8 +234,8 @@ class DatabaseEditor {
 		detail.hidden = isProjectTab(id);
 		detail.replaceChildren();
 		records.hidden = true;
+		disposeList();
 		records.replaceChildren();
-		list = null;
 		rows = [];
 		hint.textContent = split!=null && !isProjectTab(id)
 			? (runtimeTables.has(table) ? "试玩读取" : "辅助配置，试玩不直接读取")+"  ·  game/"+table+".json  ·  Ctrl+S 应用全部修改" : switch id {
@@ -256,13 +269,32 @@ class DatabaseEditor {
 			records.hidden = false;
 			var title = node(records,"div","db-title",tab.textContent);
 			node(title,"span","db-count",Std.string(rows.length));
-			search = node(records,"input","db-search");
-			search.type = "search";
-			search.placeholder = split!=null ? "搜索名称、ID 或内容" : "搜索名称或 ID";
-			search.oninput = _->renderList();
-			list = node(records,"div","db-list");
+			editable = split!=null ? view==null && split.canAdd(table) : category!="events";
+			if( editable ) {
+				var create = action(node(records,"div","buttons"),"add","",()->add(false),"create");
+				create.title = "新建记录";
+				create.setAttribute("aria-label",create.title);
+				EventUi.icon(create,"add");
+			}
+			var searchBox = node(records,"div","search");
+			list = node(records,"ul","db-list niceList compact");
+			list.setAttribute("aria-label",tab.textContent);
+			quick = new ui.QuickSearch(new J(list),new J(searchBox));
+			quick.filterRecords = query->{
+				filter = StringTools.trim(query).toLowerCase();
+				renderList();
+				if( filter=="" ) revealSelection();
+			};
+			var search:js.html.InputElement = cast searchBox.querySelector("input");
+			search.classList.add("db-search");
+			search.placeholder = split!=null ? "名称、ID 或内容" : "名称或 ID";
+			search.setAttribute("aria-label","搜索"+search.placeholder);
 			actions = node(records,"div","db-actions");
 			select(selected.get(selectionKey())??0);
+			if( editable ) misc.JsTools.makeSortable(new J(list), ev->{
+				if( !busy && filter=="" ) moveRow(ev.oldIndex,ev.newIndex);
+				else renderList();
+			},{onlyDraggables:true});
 		} catch(e:Dynamic) {
 			note("无法读取"+tab.textContent+" · "+Std.string(e));
 			message("请检查工程数据",true);
@@ -275,25 +307,61 @@ class DatabaseEditor {
 		return box;
 	}
 
+	function updateLabel(item:Dynamic,i:Int) {
+		var name = rowName(rows[i]);
+		item.querySelector(".name").textContent = name;
+		item.title = StringTools.lpad(Std.string(i+1),"0",4)+" · "+name+" · "+rowId(rows[i]);
+	}
+
 	function renderList() {
 		list.replaceChildren();
-		var filter = StringTools.trim(search.value).toLowerCase();
+		actions.replaceChildren();
+		var reorder = editable && filter=="";
+		list.classList.toggle("sortable",reorder);
 		for( i in 0...rows.length ) {
 			var r = rows[i];
-			var name = rowName(r);
-			var id = rowId(r);
-			var number = StringTools.lpad(Std.string(i+1),"0",4);
-			if( filter!="" && (number+" "+name+" "+id).toLowerCase().indexOf(filter)<0
+			if( filter!="" && (StringTools.lpad(Std.string(i+1),"0",4)+" "+rowName(r)+" "+rowId(r)).toLowerCase().indexOf(filter)<0
 				&& (split==null || haxe.Json.stringify(r).toLowerCase().indexOf(filter)<0) ) continue;
-			var item = button(list,"",()->select(i),"db-row");
-			item.title = name+" · "+id;
+			var item = node(list,"li","db-row");
 			item.dataset.dbRow = i;
+			item.classList.toggle("draggable",reorder);
+			item.classList.toggle("db-cut",clipboard?.cut==true && clipboard.row==r);
+			item.tabIndex = 0;
+			item.onclick = _->select(i);
+			item.onkeydown = (e:Dynamic)->{
+				if( e.target!=item ) return;
+				if( e.key=="Enter" || e.key==" " ) {
+					e.preventDefault();
+					select(i);
+				}
+			};
 			if( isEventTable() ) item.ondblclick = _->editEvent();
-			item.classList.toggle("is-selected",index==i);
-			node(item,"span","db-number",number);
-			node(item,"span",null,name);
+			if( index==i ) item.classList.add("active","is-selected");
+			node(item,"span","name");
+			updateLabel(item,i);
+			if( editable ) {
+				var menu = node(item,"button","transparent context");
+				menu.type = "button";
+				menu.dataset.dbAction = "menu";
+				menu.title = "记录操作";
+				menu.setAttribute("aria-label",menu.title);
+				menu.setAttribute("aria-haspopup","menu");
+				EventUi.icon(menu,"contextMenu");
+				menu.onclick = item.oncontextmenu = (e:Dynamic)->{
+					e.preventDefault();
+					e.stopPropagation();
+					if( busy ) return;
+					if( index!=i ) select(i);
+					openRowMenu(menu);
+				};
+				menu.ondblclick = (e:Dynamic)->e.stopPropagation();
+			}
 		}
-		if( list.childElementCount==0 ) node(list,"p","db-empty",rows.length==0?"暂无记录":"没有匹配的记录");
+		list.dataset.empty = rows.length==0 ? "暂无记录" : "没有匹配的记录";
+	}
+
+	public function revealSelection() {
+		list?.querySelector(".is-selected")?.scrollIntoView({block:"nearest"});
 	}
 
 	function select(i:Int) {
@@ -301,24 +369,78 @@ class DatabaseEditor {
 		selected.set(selectionKey(),index);
 		if( list.childElementCount==0 ) renderList();
 		else {
-			list.querySelector(".is-selected")?.classList.remove("is-selected");
-			list.querySelector('[data-db-row="'+index+'"]')?.classList.add("is-selected");
+			list.querySelector(".is-selected")?.classList.remove("active","is-selected");
+			list.querySelector('[data-db-row="'+index+'"]')?.classList.add("active","is-selected");
 		}
-		list.querySelector(".is-selected")?.scrollIntoView({block:"nearest"});
 		actions.replaceChildren();
-		if( split!=null ? view==null && split.canAdd(table) : category!="events" ) {
-			action(actions,"add","新建",()->add(false),"blue");
-			action(actions,"copy","复制",()->add(true)).disabled = rows.length==0;
-			action(actions,"delete","删除",confirmDelete,"red").disabled = rows.length==0;
-		}
+		revealSelection();
 		detail.scrollTop = 0;
 		render();
 	}
 
-	function add(copy:Bool) {
-		if( split!=null ) split.add(table,copy ? rows[index] : null);
-		else db.add(category,copy ? rows[index] : null);
-		selected.set(table,rows.length-1);
+	function openRowMenu(menu:Dynamic) {
+		var ctx = new ContextMenu(new J(menu));
+		var canPaste = clipboard!=null && clipboard.table==table &&
+			(!clipboard.cut || (clipboard.row!=rows[index] && rows.indexOf(clipboard.row)>=0));
+		var ids = [];
+		function entry(id:String,icon:Null<String>,tip:String,cb:Void->Void,enabled=true):CtxElement {
+			ids.push(id);
+			return Ctx_Action({
+				iconId:icon,tip:tip,enable:()->enabled,
+				label:icon==null ? Lang.untranslated("x2") : null,
+				className:icon==null ? "duplicate" : null,
+				cb:()->{ if( !busy ) try cb() catch(e:Dynamic) message(Std.string(e),true); }
+			});
+		}
+		ctx.addElement(Ctx_Group([
+			entry("clipboard-copy","copy","复制记录",()->copyRow(false)),
+			entry("cut","cut","剪切，粘贴后移动记录",()->copyRow(true)),
+			entry("paste","paste","粘贴到此记录之后",pasteRow,canPaste),
+			entry("copy",null,"生成副本",()->add(true)),
+			entry("delete","delete","删除记录",confirmDelete)
+		]));
+		ctx.jContent.find("button").each((i,el)->el.setAttribute("data-db-action",ids[i]));
+	}
+
+	function copyRow(cut:Bool) {
+		clipboard = {table:table,row:cut ? rows[index] : EventUi.clone(rows[index]),cut:cut};
+		list.querySelector(".db-cut")?.classList.remove("db-cut");
+		if( cut ) list.querySelector(".is-selected")?.classList.add("db-cut");
+		message(cut ? "已剪切，粘贴后移动记录" : "已复制，可粘贴到同一分类");
+	}
+
+	function pasteRow() {
+		if( clipboard.cut ) {
+			var from = rows.indexOf(clipboard.row);
+			clipboard = null;
+			moveRow(from,from<index ? index : index+1);
+		}
+		else add(true,clipboard.row);
+	}
+
+	function moveRow(from:Int,to:Int) {
+		if( from<0 || from>=rows.length || to<0 || to>=rows.length ) {
+			renderList();
+			return;
+		}
+		if( from!=to ) {
+			rows.insert(to,rows.splice(from,1)[0]);
+			if( split!=null ) split.touch(table);
+		}
+		// Keep the active Sortable instance alive until its drop handler finishes.
+		index = to;
+		if( filter!="" ) quick.clear(); else renderList();
+		select(to);
+		changed();
+	}
+
+	function add(copy:Bool,?source:Dynamic) {
+		var template = copy ? source ?? rows[index] : null;
+		if( split!=null ) split.add(table,template);
+		else db.add(category,template);
+		var position = source!=null ? index+1 : rows.length-1;
+		if( position!=rows.length-1 ) rows.insert(position,rows.pop());
+		selected.set(table,position);
 		show(category);
 		var input = detail.querySelector('[name="name"], [name="label"]');
 		if( input!=null ) { input.focus(); input.select(); }

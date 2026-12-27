@@ -70,4 +70,6 @@ typedef SortableOptions = {
 @:jsRequire("sortablejs")
 extern class Sortable {
 	public static function create(el:js.html.Element, ?options:SortableOptions) : Void;
+	public static function get(el:js.html.Element) : Null<Sortable>;
+	public function destroy() : Void;
 }

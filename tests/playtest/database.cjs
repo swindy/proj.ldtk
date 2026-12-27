@@ -34,6 +34,9 @@ if(play){
 
 app.on('browser-window-created',(_,win)=>{
   const view=win.webContents
+  win.setSkipTaskbar(true)
+  win.setOpacity(0)
+  view.setBackgroundThrottling(false)
   const js=expr=>view.executeJavaScript(expr)
   view.on('console-message',(_,severity,msg,line,src)=>{
     if(severity>=2)console.log(src,line,msg.slice(0,300))
@@ -54,6 +57,12 @@ app.on('browser-window-created',(_,win)=>{
       await js(el(selector)+'.click()')
     }
     const action=key=>click(root+' [data-db-action="'+key+'"]')
+    async function menu(key){
+      await click(root+' .db-records ul.niceList.db-list li.db-row.active.is-selected [data-db-action="menu"]')
+      const option='.window.contextMenu [data-db-action="'+key+'"]'
+      await click(option)
+      await until('!'+el(option))
+    }
     const tab=key=>click(root+' [data-db-tab="'+key+'"]')
     const row=index=>click(root+' [data-db-row="'+index+'"]')
     const field=name=>el(root+' [name="'+name+'"]')
@@ -164,8 +173,8 @@ app.on('browser-window-created',(_,win)=>{
       await tab('skills')
       await action('add')
       await input('name','火计')
-      await action('copy')
-      await action('delete')
+      await menu('copy')
+      await menu('delete')
       await action('confirm-delete')
       await tab('actors')
       await row(0)
@@ -174,11 +183,11 @@ app.on('browser-window-created',(_,win)=>{
       await choose('weaponId','weapon_001')
       await choose('skills','skill_001')
       await input('note','村庄守卫，初始队伍成员。')
-      await js(el(root+' .db-search')+'.value="hero"')
-      await js(el(root+' .db-search')+'.dispatchEvent(new Event("input"))')
+      await js(el(root+' input.db-search')+'.value="hero"')
+      await js(el(root+' input.db-search')+'.dispatchEvent(new Event("input"))')
       assert.ok(await js('!!'+el(root+' [data-db-row="0"]')))
-      await js(el(root+' .db-search')+'.value=""')
-      await js(el(root+' .db-search')+'.dispatchEvent(new Event("input"))')
+      await js(el(root+' input.db-search')+'.value=""')
+      await js(el(root+' input.db-search')+'.dispatchEvent(new Event("input"))')
       await capture()
       await action('apply')
       await until(el(root+' .db-status')+'?.textContent==="已应用"')
@@ -226,7 +235,7 @@ app.on('browser-window-created',(_,win)=>{
       await library('保存')
       await until('!'+el('#rpgEvents[open]'))
       assert.equal(read('game/events.json').events[0].name,'公共问候')
-      assert.equal(await js(el(root+' [data-db-row="0"]')+'.lastChild.textContent'),'公共问候')
+      assert.match(await js(el(root+' .db-row[data-db-row="0"]')+'.textContent'),/公共问候/)
       console.log('PASS shared event library and page editor')
 
       await tab('entities')

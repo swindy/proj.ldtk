@@ -40,10 +40,20 @@ class QuickSearch {
 	}
 
 	public dynamic function onSearch(rawQuery:String) {}
+	/** Lists backed by data can also search fields not shown in the row. */
+	public var filterRecords:Null<String->Void>;
 
 	public function run(?searchOverride:String) {
 		if( searchOverride!=null )
 			jSearch.val(searchOverride);
+
+		if( filterRecords!=null ) {
+			var query = Std.string(jSearch.val());
+			jClear.toggle(query.length>0);
+			filterRecords(query);
+			onSearch(query);
+			return;
+		}
 
 		jList.find(".searchMatched, .searchDiscarded").removeClass("searchMatched searchDiscarded");
 

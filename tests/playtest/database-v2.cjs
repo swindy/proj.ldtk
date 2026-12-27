@@ -70,6 +70,18 @@ app.on('browser-window-created',(_,win)=>{
     }
     const table=id=>click(root+' .db-nav [data-db-table="'+id+'"]')
     const action=id=>click(root+' [data-db-action="'+id+'"]')
+    const records=root+' .db-records ul.niceList.db-list li.db-row'
+    const active=records+'.is-selected.active'
+    const recordCount=()=>js('document.querySelectorAll('+JSON.stringify(records)+').length')
+    async function menu(id){
+      if(id==='cut')await js(el(active)+'.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}))')
+      else await click(active+' [data-db-action="menu"]')
+      const option='.window.contextMenu [data-db-action="'+id+'"]'
+      await until('!!'+el(option))
+      if(process.env.MAP_DB_CAPTURE && id==='copy')await layout('-record-menu')
+      await click(option)
+      await until('!'+el(option))
+    }
     const row=index=>click(root+' .db-row[data-db-row="'+index+'"]')
     const rowText=index=>js(el(root+' .db-row[data-db-row="'+index+'"]')+'.textContent')
     const field=name=>el(root+' .db-detail [name="'+name+'"]')
@@ -112,6 +124,11 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await value('stats.strength'),String(actor.stats.strength))
       assert.ok(await js('!!'+el(root+' .db-image[data-db-image="portraitId"]')))
       assert.equal(await js(el(root+' .db-image[data-db-image="characterId"]')+'.disabled'),false)
+      assert.equal(await recordCount(),before.actors.rows.length)
+      assert.equal(await js(el(active)+'.dataset.dbRow'),'168')
+      assert.equal(await js('!!'+el(root+' [data-db-action="copy"]')),false)
+      assert.ok(await js(el(root+' .db-records [data-db-action=add]')+'.getBoundingClientRect().bottom <= '+
+        el(root+' input.db-search')+'.getBoundingClientRect().top'))
       await layout()
       const filter=el(root+' .db-filter input')
       await input(filter,'试玩读取')
@@ -120,10 +137,13 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await js('!!'+el(root+' [data-db-tab="actors"]')),false)
       assert.ok(await js('!!'+el(root+' [data-db-table="system/new-game"]')))
       await input(filter,'')
-      const search=el(root+' .db-search')
+      const search=el(root+' input.db-search')
       await input(search,actor.id)
-      assert.deepEqual(await js('[...document.querySelectorAll("#rpgDatabase .db-row")].map(b=>b.dataset.dbRow)'),['168'])
-      await input(search,'')
+      assert.deepEqual(await js('[...document.querySelectorAll('+JSON.stringify(records)+')].filter(b=>b.getClientRects().length).map(b=>b.dataset.dbRow)'),['168'])
+      assert.equal(await js('!!'+el(records+'.draggable')),false)
+      await click(root+' .db-records .quickSearch .clear')
+      assert.equal(await recordCount(),before.actors.rows.length)
+      assert.ok(await js('!!'+el(active+'.draggable')))
       await row(168)
       await click(root+' .db-nav [data-db-tab=shops]')
       await layout('-shops')
@@ -149,6 +169,8 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await value('eventId'),'')
       await table('actors/actors')
       await input(field('name'),'放弃修改')
+      assert.match(await rowText(168),/放弃修改/)
+      assert.ok(await js('!!'+el(active+' [data-db-action=menu]')))
       await table('system/new-game')
       await input(field('gold'),42)
       await input(field('commanderName'),'取消测试')
@@ -189,17 +211,49 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await value('id'),'actor_013')
       await row(168)
       assert.equal(await value('name'),'放弃修改')
+      step='native record clipboard and cancel'
+      await menu('clipboard-copy')
+      await menu('paste')
+      assert.equal(await recordCount(),before.actors.rows.length+1)
+      assert.equal(await js(el(active)+'.dataset.dbRow'),'169')
+      const pasted=await value('id')
+      assert.notEqual(pasted,actor.id)
+      await menu('cut')
+      await input(search,before.actors.rows[166].id)
+      await row(166)
+      await menu('paste')
+      assert.equal(await js(el(active)+'.dataset.dbRow'),'167')
+      assert.equal(await value('id'),pasted)
+      assert.equal(await recordCount(),before.actors.rows.length+1)
+      // Simulate SortableJS moving a DOM item before calling its drop callback.
+      await js(`(()=>{
+        const list=document.querySelector('#rpgDatabase ul.db-list')
+        const sortable=require('sortablejs').get(list)
+        const item=list.children[167]
+        list.insertBefore(item,list.children[170])
+        sortable.option('onSort')({item,from:list,to:list,oldIndex:167,newIndex:169})
+      })()`)
+      assert.equal(await js(el(active)+'.dataset.dbRow'),'169')
+      assert.equal(await value('id'),pasted)
+      await row(168)
+      assert.equal(await value('id'),actor.id)
       await cancel()
       assert.deepEqual(snapshot(),before,'cancel must leave the packed tables untouched')
       await open()
       assert.equal(await value('name'),actor.name)
       console.log('PASS actor form, search and cancel across tables')
 
-      step='copy, remove and validate'
-      await action('copy')
-      assert.notEqual(await value('id'),actor.id)
-      await action('delete')
+      step='native record menu duplicate, keep, remove and validate'
+      await menu('copy')
+      const duplicate=await value('id')
+      assert.notEqual(duplicate,actor.id)
+      await menu('delete')
+      await action('keep')
+      assert.equal(await value('id'),duplicate)
+      assert.equal(await recordCount(),before.actors.rows.length+1)
+      await menu('delete')
       await action('confirm-delete')
+      assert.equal(await recordCount(),before.actors.rows.length)
       await row(168)
       await input(field('stats.strength'),300)
       await action('apply')
@@ -211,7 +265,7 @@ app.on('browser-window-created',(_,win)=>{
         await table(id)
         const result=await js(`(()=>{
           const db=document.querySelector('#rpgDatabase')
-          return {error:db.querySelector('.db-status.db-error')?.textContent,count:db.querySelectorAll('.db-list .db-row').length,
+          return {error:db.querySelector('.db-status.db-error')?.textContent,count:db.querySelectorAll('ul.niceList.db-list li.db-row').length,
             content:!!db.querySelector('.db-detail :is(input,select,textarea,details,.db-notice,.db-empty)'),
             popup:!!document.querySelector('dialog.split-tables[open]'),
             launcher:!!db.querySelector('[data-db-action="split-tables"]')}
@@ -226,6 +280,8 @@ app.on('browser-window-created',(_,win)=>{
       await table('skills/states')
       await action('goto-map-events')
       assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-row").length'),1714)
+      assert.equal(await js('!!'+el(records+'.draggable')),false)
+      assert.equal(await js('!!'+el(root+' .db-records [data-db-action]')),false)
       await table('battle/formations')
       assert.match(await rowText(1),/鹤翼阵/)
       step='runtime troop stats, members and fixed battle slots'
@@ -301,6 +357,10 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await value('stats.strength'),'151')
       win.setContentSize(900,680)
       await layout('-narrow')
+      assert.ok(await js(`((item)=>{
+        const row=item.getBoundingClientRect(),list=item.parentElement.getBoundingClientRect()
+        return row.top>=list.top && row.bottom<=list.bottom
+      })(${el(active)})`),'resizing should keep the selected record visible')
       await table('battle/troops')
       await row(0)
       assert.equal(await value('attack'),'98')

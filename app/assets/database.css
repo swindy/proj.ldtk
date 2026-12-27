@@ -57,14 +57,14 @@
   min-width: 0;
   min-height: 0;
 }
-#rpgDatabase :is(.db-nav, .db-records, .db-detail, .db-footer) :is(input, textarea, select, button:not(.db-image)) {
+#rpgDatabase :is(.db-nav, .db-detail, .db-footer) :is(input, textarea, select, button:not(.db-image)) {
   font: inherit;
   min-width: 0;
   height: 27px;
   box-sizing: border-box;
   margin: 0;
 }
-#rpgDatabase :is(.db-nav, .db-records, .db-detail, .db-footer) button:not(.db-image) {
+#rpgDatabase :is(.db-nav, .db-detail, .db-footer) button:not(.db-image) {
   width: auto;
   padding: 0 9px 2px;
   text-transform: none;
@@ -80,7 +80,7 @@
   border-right: 1px solid var(--db-light);
   padding: 7px 0;
 }
-#rpgDatabase :is(.db-nav, .db-list) button:is(.db-tab, .db-row) {
+#rpgDatabase .db-nav button.db-tab {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -109,7 +109,7 @@
   height: 37px;
   padding-top: 5px;
 }
-#rpgDatabase .db-nav button.db-tab:hover, #rpgDatabase .db-list button.db-row:hover {
+#rpgDatabase .db-nav button.db-tab:hover {
   background: var(--db-light);
   color: white;
 }
@@ -119,27 +119,33 @@
   color: var(--db-accent);
 }
 #rpgDatabase .db-nav .is-selected .icon { opacity: 1 }
+@media (min-width: 1131px) {
+  #rpgDatabase:has(> .db-records:not([hidden])) {
+    grid-template-columns: var(--db-nav) 274px minmax(0, 1fr);
+  }
+}
 #rpgDatabase .db-records {
   grid-area: 2/2;
   display: flex;
   flex-direction: column;
   padding: 12px;
-  gap: 8px;
   border-right: 1px solid var(--db-light);
 }
+#rpgDatabase .db-records > :not(.db-list) { flex: none }
 #rpgDatabase .db-title {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   font-size: 16px;
+  margin-bottom: 6px;
   color: white;
 }
-#rpgDatabase :is(.db-count, .db-number) {
+#rpgDatabase .db-count {
   font: 12px Roboto, monospace;
   color: var(--db-label);
   opacity: .72;
 }
-#rpgDatabase .db-filter input, #rpgDatabase .db-records input.db-search, #rpgDatabase .db-detail :is(input:not([type=checkbox]), select, textarea) {
+#rpgDatabase .db-filter input, #rpgDatabase .db-detail :is(input:not([type=checkbox]), select, textarea) {
   width: 100%;
   padding: 3px 6px;
   background-color: var(--db-dark);
@@ -148,36 +154,35 @@
   border-radius: 2px;
   user-select: text;
 }
-#rpgDatabase :is(.db-records, .db-detail) :is(input, textarea, select):focus {
+#rpgDatabase .db-detail :is(input, textarea, select):focus {
   outline: none;
   border-color: var(--db-accent);
   box-shadow: 0 0 4px #e34d00;
 }
-#rpgDatabase .db-list {
+/* The same quickSearch, niceList, sortable and context styles as the enum panel. */
+#rpgDatabase .db-records .db-search { padding-right: 30px }
+#rpgDatabase ul.db-list {
   flex: 1;
-  overflow: auto;
-  background: var(--db-dark);
-  border: 1px solid #414857;
+  min-height: 0;
+  overflow-y: auto;
+  margin-bottom: 0;
 }
-#rpgDatabase .db-list button.db-row {
-  height: 28px;
-  padding: 0 8px;
-  color: white;
+#rpgDatabase ul.db-list:empty::before { content: attr(data-empty) }
+#rpgDatabase ul.db-list > li.db-row {
+  grid-template-columns: minmax(0, 1fr) min-content;
+  min-height: 27px;
 }
-#rpgDatabase .db-list button.db-row:nth-child(even):not(.is-selected, :hover) { background: #252a33 }
-#rpgDatabase .db-list button.db-row.is-selected {
-  background: var(--db-accent);
-  color: var(--db-dark);
-}
-#rpgDatabase .db-row.is-selected .db-number { color: inherit }
-#rpgDatabase .db-row span:last-child, #rpgDatabase .db-reference span, #rpgDatabase .db-hint {
+#rpgDatabase .db-row .name { width: 100% }
+#rpgDatabase .db-row.db-cut .name { opacity: .5; font-style: italic }
+#rpgDatabase .db-row:focus-visible { outline: 1px dashed white; outline-offset: -2px }
+#rpgDatabase .db-row .name, #rpgDatabase .db-reference span, #rpgDatabase .db-hint {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#rpgDatabase .db-empty, #rpgDatabase .db-notice { padding: 12px; color: var(--db-label) }
-#rpgDatabase .db-actions { display: flex; gap: 4px }
-#rpgDatabase .db-actions button { flex: 1; padding-inline: 2px }
+#rpgDatabase .db-notice { padding: 12px; color: var(--db-label) }
+#rpgDatabase .db-actions:not(:empty) { display: flex; gap: 4px; margin-top: 6px }
+#rpgDatabase .db-actions button { flex: 1; padding-inline: 2px; min-width: 0 }
 #rpgDatabase .db-detail {
   grid-row: 2;
   grid-column: 3;

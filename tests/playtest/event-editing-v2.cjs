@@ -10,6 +10,8 @@ module.exports = async function testEvents({win,view,js,project,el,until,click,i
   const control = key=>click(dialog+' [data-action="'+key+'"]')
   const eventInput = (name,value)=>input(el(dialog+' [name="'+name+'"]'),value)
   const closed = ()=>until('!'+el(dialog))
+  // A closed dialog can still be in the DOM until its 'close' event runs.
+  const pageCount = ()=>js(el(dialog)+'.querySelectorAll("[data-page]").length')
   function read() {
     const pack = zip.open(project)
     try {
@@ -48,7 +50,7 @@ module.exports = async function testEvents({win,view,js,project,el,until,click,i
     assert.equal(await js('!!document.querySelector("dialog.split-tables[open]")'),false)
   }
   await open(maps,marker)
-  assert.equal(await js('document.querySelectorAll("#mapEventDialog [data-page]").length'),0)
+  assert.equal(await pageCount(),0)
   await eventInput('note','仅改锚点备注')
   expected.maps[marker].note='仅改锚点备注'
   await control('ok')
@@ -101,7 +103,7 @@ module.exports = async function testEvents({win,view,js,project,el,until,click,i
   await closed()
   for (const [i,r] of before.common.entries()) if (r.pages) {
     await open(common,i)
-    assert.equal(await js('document.querySelectorAll("#mapEventDialog [data-page]").length'),r.pages.length)
+    assert.equal(await pageCount(),r.pages.length)
     assert.equal(await js('!!'+el(dialog+' [name=order]')),false)
     assert.equal(await js('!!'+el(dialog+' [name=enabled]')),false)
     if (i===shop) {
@@ -159,7 +161,7 @@ module.exports = async function testEvents({win,view,js,project,el,until,click,i
   await click(dialog+' .map-commands-paste')
   await click(dialog+' .map-commands-delete')
   await control('convert-pages')
-  assert.equal(await js('document.querySelectorAll("#mapEventDialog [data-page]").length'),1)
+  assert.equal(await pageCount(),1)
   await until('!!'+el(dialog+' .map-commands-row[data-type=ShowText]'))
   await control('undo')
   await until('!!'+el(dialog+' [data-action=convert-pages]'))

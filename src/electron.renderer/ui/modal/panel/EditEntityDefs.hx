@@ -118,6 +118,16 @@ class EditEntityDefs extends ui.modal.Panel {
 		checkBackup();
 	}
 
+	override function onResize() {
+		super.onResize();
+		database?.revealSelection();
+	}
+
+	override function onDispose() {
+		database?.disposeList();
+		super.onDispose();
+	}
+
 	function showProjectTab(id:String) {
 		jContent.children(".entityList, .rightColumn").prop("hidden", id!="entities");
 		jModalAndMask.toggleClass("editTilesetDefs", id=="tilesets");
