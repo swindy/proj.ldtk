@@ -30,7 +30,5 @@ dialog.map-commands-editor.split-commands {
 }
 .map-commands-list :not(:hover,.is-selected) > button.map-commands-insert,
 .map-commands-list button.map-commands-paste-here[hidden] { display: none }
-.map-commands-list .map-commands-row:not(.is-selected)[data-type=if] b,
-.map-commands-list .map-commands-row:not(.is-selected)[data-type=for] b,
-.map-commands-list .map-commands-row:not(.is-selected)[data-type=Switch] b { color: #b19aff }
+.map-commands-list .map-commands-row:not(.is-selected)[data-type=If] b { color: #b19aff }
 .map-commands-list .map-commands-row:not(.is-selected)[data-type=ShowDialogue] b { color: var(--help) }

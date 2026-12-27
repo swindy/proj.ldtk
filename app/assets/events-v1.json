@@ -2,12 +2,32 @@
   "version": 1,
   "triggers": [
     "ActionButton",
+    "Search",
     "PlayerTouch",
+    "PlayerStep",
     "EventTouch",
     "Autorun",
     "Parallel"
   ],
   "conditions": {
+    "SourceEntity": {
+      "entityIid": "string"
+    },
+    "Any": {
+      "branches": "branches"
+    },
+    "Not": {
+      "condition": "condition"
+    },
+    "ReturnStack": {
+      "min": "int"
+    },
+    "ReturnLevel": {
+      "levelIid": "string"
+    },
+    "Region": {
+      "id": "int"
+    },
     "SelfSwitch": {
       "key": "string",
       "value": "bool"
@@ -29,6 +49,30 @@
       "value": "int"
     },
     "Actor": {
+      "actorId": "string"
+    },
+    "Recruited": {
+      "actorId": "string"
+    },
+    "CanRemoveActor": {
+      "actorId": "string"
+    },
+    "Leader": {
+      "actorId": "string"
+    },
+    "PartySpace": {
+      "amount": "partyCount"
+    },
+    "PartySizeAtLeast": {
+      "amount": "partyCount"
+    },
+    "Gold": {
+      "amount": "nonnegative"
+    },
+    "Food": {
+      "amount": "nonnegative"
+    },
+    "Alive": {
       "actorId": "string"
     }
   },
@@ -52,10 +96,37 @@
       "key": "string",
       "value": "int"
     },
+    "AddVariable": {
+      "key": "string",
+      "value": "int"
+    },
     "AddItem": {
       "itemId": "string",
       "amount": "int"
     },
+    "AddActor": {
+      "actorId": "string",
+      "reserve": "bool?"
+    },
+    "RemoveActor": {
+      "actorId": "string"
+    },
+    "AddGold": {
+      "amount": "int",
+      "randomMax": "randomMax?",
+      "result": "string?"
+    },
+    "AddFood": {
+      "amount": "int"
+    },
+    "AddExperience": {
+      "amount": "nonnegative"
+    },
+    "LevelUp": {},
+    "ScalePartyHealth": {
+      "percent": "percent"
+    },
+    "RecoverParty": {},
     "Wait": {
       "frames": "int"
     },
@@ -66,8 +137,18 @@
     },
     "Transfer": {
       "levelIid": "string",
-      "entityIid": "string"
+      "entityIid": "string",
+      "clearReturns": "bool?",
+      "returnPoint": "returnPoint?",
+      "returnPoints": "returnPoints?"
     },
+    "TransferSlot": {
+      "slot": "int",
+      "clearReturns": "bool?",
+      "returnPoint": "returnPoint?",
+      "returnPoints": "returnPoints?"
+    },
+    "ReturnToParent": {},
     "Move": {
       "direction": "direction"
     },
@@ -81,10 +162,34 @@
       "shopId": "string",
       "key": "string"
     },
+    "Roster": {
+      "key": "string",
+      "protectedActors": "strings?"
+    },
     "Battle": {
       "actorId": "string",
       "troopId": "string",
+      "useParty": "bool?",
+      "defeatRecovery": "percent?",
       "key": "string"
+    },
+    "SaveGame": {},
+    "ScreenEffect": {
+      "kind": "effect",
+      "frames": "duration",
+      "color": "color?",
+      "strength": "opacity?"
+    },
+    "ShowPicture": {
+      "path": "picture",
+      "dialogueWindow": "window?"
+    },
+    "HidePicture": {},
+    "InputSequence": {
+      "directions": "directions",
+      "key": "string",
+      "frames": "duration",
+      "text": "string"
     }
   }
 }

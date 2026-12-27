@@ -29,7 +29,7 @@ function snapshot(){
   }finally{reader.close()}
 }
 const before=snapshot()
-assert.equal(before.tables.length,58)
+assert.equal(before.tables.length,59)
 const counts = new Map()
 const pack=zip.open(project)
 try {
@@ -40,10 +40,9 @@ try {
 } finally { pack.close() }
 const actor=before.actors.rows[168]
 assert.equal(actor.id,'actor_168')
-const chapter=(data,n)=>data.encounters.rows.find(r=>r.kind==='chapter' && r.chapter===n)
-const enemyLoadout=data=>data.loads.rows.find(r=>r.actorId==='actor_012' && r.usage==='enemy')
-const soldierStat='groups.0.stats.0'
-assert.deepEqual(before.troops.rows,[])
+assert.equal(before.troops.rows.length,367)
+const troop=before.troops.rows[0]
+assert.ok(troop.members.length)
 let step='open Campaign117'
 app.on('browser-window-created',(_,win)=>{
   const view=win.webContents
@@ -70,7 +69,6 @@ app.on('browser-window-created',(_,win)=>{
       await js(el(sel)+'.click()')
     }
     const table=id=>click(root+' .db-nav [data-db-table="'+id+'"]')
-    const enemies=()=>click(root+' .db-nav [data-db-tab="enemies"]')
     const action=id=>click(root+' [data-db-action="'+id+'"]')
     const row=index=>click(root+' .db-row[data-db-row="'+index+'"]')
     const rowText=index=>js(el(root+' .db-row[data-db-row="'+index+'"]')+'.textContent')
@@ -113,8 +111,11 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await value('name'),actor.name)
       assert.equal(await value('stats.strength'),String(actor.stats.strength))
       assert.ok(await js('!!'+el(root+' .db-image[data-db-image="portraitId"]')))
+      assert.equal(await js(el(root+' .db-image[data-db-image="characterId"]')+'.disabled'),false)
       await layout()
       const filter=el(root+' .db-filter input')
+      await input(filter,'试玩读取')
+      assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-nav [data-db-table]:not([hidden])").length'),12)
       await input(filter,'开局状态')
       assert.equal(await js('!!'+el(root+' [data-db-tab="actors"]')),false)
       assert.ok(await js('!!'+el(root+' [data-db-table="system/new-game"]')))
@@ -128,6 +129,24 @@ app.on('browser-window-created',(_,win)=>{
       await layout('-shops')
       await table('system/new-game')
       await layout('-opening')
+      await input(field('newVariable'),'testProgress')
+      await click(root+' .db-key-value input[name="newVariable"] + button')
+      await input(field('initialVariables.testProgress'),5)
+      await table('events/flags')
+      const initial=await js(field('enabledAtStart')+'.checked')
+      await click(root+' [name="enabledAtStart"]')
+      await table('system/new-game')
+      await table('events/flags')
+      assert.equal(await js(field('enabledAtStart')+'.checked'),!initial)
+      await table('scenes/opening')
+      await click(root+' .db-detail button')
+      assert.equal(await js(el(root)+'.dataset.category'),'common-events')
+      assert.ok(await js(el(root+' .ev-summary')+'.textContent.includes("opening_oath")'))
+      await table('text/dialogues')
+      await row(6)
+      assert.equal(await value('eventId'),'dialogue_callback_006')
+      await choose('eventId','')
+      assert.equal(await value('eventId'),'')
       await table('actors/actors')
       await input(field('name'),'放弃修改')
       await table('system/new-game')
@@ -138,50 +157,36 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await value('formation.1'),'actor_168')
       await click(root+' [data-db-path="party.1"] > summary')
       await until('!!'+field('party.1.soldiers'))
-      assert.equal(await value('party.1.soldiers'),String(before.start.data.defaults.soldiers))
+      assert.equal(await value('party.1.soldiers'),'185')
+      assert.equal(await value('party.1.equipment.armor'),before.start.data.party[1].equipment.armor)
+      await click(root+' [data-db-path="party.2"] > summary')
+      await until('!!'+field('party.2.soldiers'))
+      assert.equal(await value('party.2.soldiers'),'180')
+      await layout('-members')
       step='cancel changes to enemy and formation drafts'
       await table('battle/troops')
-      await action('goto-enemies')
-      assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-row").length'),216)
-      assert.equal(await value('id'),'actor_001')
-      assert.match(await rowText(0),/海贼/)
-      assert.match(await rowText(11),/张角/)
-      assert.equal(await value('encounterChapter'),'1')
-      assert.equal(await js('!!'+el(root+' .db-status.db-error')),false)
-      assert.equal(await value('troopCounts.1'),String(chapter(before,1).troopCounts[1]))
-      assert.equal(await value(soldierStat),String(chapter(before,1).groups[0].stats[0]))
-      await layout('-soldier')
-      await input(field(soldierStat),88)
-      await row(11)
-      assert.equal(await value('id'),'actor_012')
-      assert.equal(await value('stats.strength'),String(before.actors.rows[12].stats.strength))
-      assert.equal(await value('weaponIndex'),String(enemyLoadout(before).weaponIndex))
+      assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-row").length'),367)
+      assert.equal(await value('id'),troop.id)
+      assert.equal(await value('members.0'),troop.members[0])
+      assert.match(await js(el(root+' .db-troop')+'.textContent'),/兵士/)
+      await layout('-troop')
+      await click(root+' .db-member[data-enemy-id="'+troop.members[0]+'"]')
+      assert.equal(await value('id'),troop.members[0])
+      await input(field('hp'),888)
+      await action('add')
+      assert.ok(Number(await value('hp'))>=1)
+      assert.ok(Number(await value('attack'))>=0)
+      await choose('members',troop.members[0])
+      assert.equal(await value('members.0'),troop.members[0])
       await layout('-enemy')
-      await input(field('stats.strength'),89)
-      await input(field('weaponIndex'),7)
       await table('battle/battles')
       await row(0)
       assert.match(await rowText(0),/张梁/)
       assert.match(await rowText(0),/兵士/)
       assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-member[data-enemy-id=actor_004]").length'),2)
-      assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-member:disabled").length'),2)
-      await layout('-troop')
       await choose('memberSlots.3','actor_013')
-      assert.equal(await value('memberSlots.3'),'actor_013')
       await click(root+' .db-member[data-enemy-id=actor_013]')
       assert.equal(await value('id'),'actor_013')
-      await table('battle/rift-troops')
-      await row(3)
-      assert.match(await rowText(3),/第8章兵士/)
-      await click(root+' .db-member:last-child')
-      assert.equal(await value('id'),'actor_004')
-      assert.equal(await value('encounterChapter'),'8')
-      assert.equal(await value('groups.3.stats.0'),String(chapter(before,8).groups[3].stats[0]))
-      await table('actors/actors')
-      assert.equal(await value('name'),'放弃修改','the enemy list keeps its own row selection')
-      await row(12)
-      assert.equal(await value('stats.strength'),'89')
-      assert.equal(await value('weaponIndex'),'7')
       await row(168)
       assert.equal(await value('name'),'放弃修改')
       await cancel()
@@ -216,30 +221,18 @@ app.on('browser-window-created',(_,win)=>{
       }
       console.log('PASS all '+before.tables.length+' tables inside the database panel')
       await table('actors/classes')
-      await action('goto-assignments')
-      assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-row").length'),256)
+      await action('goto-skills')
+      assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-row").length'),53)
       await table('skills/states')
-      await action('goto-rules')
-      assert.ok(await js('!!'+el(root+' [data-db-path="limits"]')+' || !!'+field('limits.detoxDuration')))
+      await action('goto-map-events')
+      assert.equal(await js('document.querySelectorAll("#rpgDatabase .db-row").length'),1714)
       await table('battle/formations')
       assert.match(await rowText(1),/鹤翼阵/)
-      step='chapter-specific soldier stats, shared enemy drafts and fixed battle slots'
-      await enemies()
+      step='runtime troop stats, members and fixed battle slots'
+      await table('battle/troops')
       await row(0)
-      await choose('encounterChapter','2')
-      assert.equal(await value(soldierStat),String(chapter(before,2).groups[0].stats[0]))
-      await input(field(soldierStat),57)
-      await choose('encounterChapter','1')
-      assert.equal(await value(soldierStat),String(chapter(before,1).groups[0].stats[0]))
-      for(const [index,name] of [[1,'山贼'],[2,'盗贼']]){
-        await row(index)
-        assert.ok((await rowText(index)).includes(name))
-        await choose('encounterChapter','2')
-        assert.equal(await value(soldierStat),'57',name+' must share chapter 2 stats with 海贼')
-      }
-      await row(11)
-      await input(field('stats.strength'),98)
-      await input(field('weaponIndex'),6)
+      await input(field('attack'),98)
+      await choose('members.0',troop.members[1])
       await table('battle/battles')
       await row(0)
       await choose('memberSlots.3','actor_012')
@@ -250,6 +243,8 @@ app.on('browser-window-created',(_,win)=>{
       await row(168)
       await input(field('name'),'玄德测试')
       await input(field('stats.strength'),151)
+      await click(root+' [data-db-image="characterId"]')
+      await click('dialog.db-image-picker[open] [data-image-id="170"]')
       await click(root+' [data-db-image="portraitId"]')
       await click('dialog.db-image-picker[open] [data-image-id="169"]')
       await choose('slotItems.weapon','item_065')
@@ -269,6 +264,7 @@ app.on('browser-window-created',(_,win)=>{
       await click(root+' [data-db-path="party.0"] > summary')
       await until('!!'+field('party.0.soldiers'))
       await input(field('party.0.soldiers'),350)
+      await choose('party.0.equipment.armor','item_293')
       await click(root+' [data-db-tab="entities"]')
       await until('!!'+el(root+' .entityList'))
       await click(root+' [data-db-tab="tilesets"]')
@@ -281,22 +277,22 @@ app.on('browser-window-created',(_,win)=>{
       await until(el(root+' .db-status')+'?.textContent==="已应用"')
       const saved=snapshot()
       const expected=JSON.parse(JSON.stringify(before))
-      chapter(expected,2).groups[0].stats[0]=57
-      expected.actors.rows[12].stats.strength=98
-      enemyLoadout(expected).weaponIndex=6
+      expected.troops.rows[0].attack=98
+      expected.troops.rows[0].members[0]=troop.members[1]
       expected.battles.rows[0].memberSlots[3]='actor_012'
       expected.actors.rows[168].name='玄德测试'
       expected.actors.rows[168].stats.strength=151
       expected.actors.rows[168].skillIds.push('skill_001')
       expected.visuals.rows.find(r=>r.id===actor.visualId).portraitId=169
+      expected.visuals.rows.find(r=>r.id===actor.visualId).characterId=170
       expected.loads.rows.find(r=>r.actorId===actor.id && r.usage==='enemy').slotItems.weapon='item_065'
       expected.weapons.rows[1].attack=38
       expected.items.rows[65].price=123
       expected.start.data.gold=37
       expected.start.data.party[0].soldiers=350
-      expected.start.data.party[0].minimumSoldiers=350
+      expected.start.data.party[0].equipment.armor='item_293'
       expected.start.data.formation=['actor_170','actor_169','actor_168']
-      expected.strings.rows.find(r=>r.sourceKey==='commander').text='仁德'
+      expected.start.data.commanderName='仁德'
       assert.deepEqual(saved,expected,'apply must preserve the nested data outside the edited fields')
       step='reopen saved tables at narrow width'
       await cancel()
@@ -305,20 +301,16 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await value('stats.strength'),'151')
       win.setContentSize(900,680)
       await layout('-narrow')
-      await enemies()
-      await row(11)
-      assert.equal(await value('stats.strength'),'98')
-      assert.equal(await value('weaponIndex'),'6')
-      await layout('-enemy-narrow')
+      await table('battle/troops')
       await row(0)
-      await choose('encounterChapter','2')
-      assert.equal(await value(soldierStat),'57')
+      assert.equal(await value('attack'),'98')
+      assert.equal(await value('members.0'),troop.members[1])
+      await layout('-enemy-narrow')
       await table('battle/battles')
       await row(0)
       assert.equal(await value('memberSlots.3'),'actor_012')
       assert.deepEqual(saved.battles.rows[0].memberSlots,['actor_014','actor_004','actor_004','actor_012',0])
-      assert.deepEqual(saved.troops,before.troops)
-      console.log('PASS V2 soldiers, enemy officers, shared drafts and fixed battle members')
+      console.log('PASS V2 troop stats, member jump, shared drafts and fixed battle members')
       await table('inventory/items')
       await row(65)
       assert.equal(await value('price'),'123')

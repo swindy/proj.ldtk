@@ -1,126 +1,140 @@
 'use strict'
 
-// V2 has two instruction languages. Page commands use a type discriminator,
-// while StoryProgram uses the operation itself as a key (including "if" and
-// "return"). Never translate between the languages when saving or pasting.
+// The split project stores typed commands. Choices write an index to a
+// variable; only If owns subprograms, and both sides must remain arrays.
 const labels = {
-  ShowText:'显示文字', ShowDialogue:'显示对白', CallCommon:'调用公共事件', SetFlag:'开关操作',
-  ClaimReward:'领取奖励', PlayEffect:'播放效果', PlayCue:'播放演出', Transfer:'场所移动',
-  ReturnToParent:'返回上层', BlockStep:'阻止移动', If:'条件分支', Switch:'多路分支',
-  OpenShop:'打开商店', OpenInn:'住宿', LookupShop:'查找商店', LookupPrice:'查询价格',
-  SetTerrainLayer:'切换地形层', SetTerrainTile:'设置地形图块', ApplyTravelRule:'应用移动规则',
-  DeployNpc:'放置 NPC', Return:'返回结果',
-  if:'条件分支', for:'循环', continue:'继续循环', set:'设置变量', do:'执行操作',
-  append:'追加元素', append_array:'追加列表', insert:'插入元素', return:'返回结果'
+  ShowText:'显示文字', ShowDialogue:'显示对白', ShowChoices:'显示选项',
+  If:'条件分支', Common:'调用公共事件', CallCommon:'调用公共事件', SetFlag:'设置标志',
+  SetSwitch:'设置开关', SetSelfSwitch:'设置独立开关', SetVariable:'设置变量', AddVariable:'增减变量',
+  AddItem:'增减物品', AddGold:'增减金钱', AddFood:'增减粮草', AddExperience:'增加经验',
+  AddActor:'加入角色', RemoveActor:'移除角色', Roster:'队伍管理', LevelUp:'队伍升级',
+  ScalePartyHealth:'按比例调整兵力', RecoverParty:'队伍恢复',
+  Battle:'开始战斗', Shop:'打开商店或旅店', SaveGame:'保存游戏',
+  Transfer:'传送到实体', TransferSlot:'传送到槽位', ReturnToParent:'返回上层', Move:'移动',
+  Wait:'等待', Sound:'播放音效', ScreenEffect:'画面效果', ShowPicture:'显示图片',
+  HidePicture:'隐藏图片', InputSequence:'方向键输入'
 }
-const operations = ['if','for','continue','set','append','append_array','insert','return','do']
-const kind = c => c.type ?? operations.find(k=>Object.hasOwn(c,k)) ?? Object.keys(c)[0] ?? '扩展指令'
+const conditionLabels = {
+  Switch:'开关', SelfSwitch:'独立开关', Variable:'变量等于', VariableAtLeast:'变量不小于',
+  Item:'持有物品', Actor:'在队伍中', Recruited:'已招募', CanRemoveActor:'可以移除角色',
+  Alive:'角色存活', Leader:'领队', PartySpace:'队伍剩余位置', PartySizeAtLeast:'队伍人数不少于',
+  Gold:'金钱不少于', Food:'粮草不少于', Region:'所在区域', SourceEntity:'来源实体',
+  ReturnStack:'返回层数', ReturnLevel:'返回关卡', Any:'任一条件组', Not:'条件取反', Flag:'标志开关'
+}
+const kind = c => c.type==='Transfer' && c.targetSlot!=null ? 'TransferSlot' : c.type
 const caption = type => Object.hasOwn(labels,type) ? labels[type] : type
 const selections = new WeakMap()
 let clipboard
 
-// Branches refer to their owning objects. An optional "else" is only created
-// after accepting the first command, never just by opening the editor.
 function branches(c) {
-  const result = []
-  function add(owner,key,label) {
-    if (Array.isArray(owner[key]) || owner[key]==null) result.push({owner,key,label})
-  }
-  switch (kind(c)) {
-    case 'If': case 'if':
-      add(c,'then','满足条件')
-      add(c,'else','否则')
-      break
-    case 'for': add(c,'do','循环体'); break
-    case 'Switch':
-      for (const key of Object.keys(c.cases ?? {})) add(c.cases,key,'取值 '+key)
-      add(c,'default','其他情况')
-      break
-    case 'ClaimReward':
-      add(c,'success','领取成功')
-      add(c,'failure','领取失败')
-      add(c,'cancel','取消领取')
-      break
-  }
-  return result
+  return c.type==='If' ? [{owner:c,key:'yes',label:'满足条件'},{owner:c,key:'no',label:'否则'}] : []
 }
 
-function templates({db,story,common}) {
-  if (story) return {
-    set:{set:'value',value:0}, if:{if:{'==':[{get:'value'},0]},then:[],else:[]},
-    for:{for:'id',in:[0],do:[]}, continue:{continue:true},
-    append:{append:'actions',value:{action:'SHOW_DIALOGUE',id:0}},
-    append_array:{append_array:'actions',value:[{action:'SHOW_DIALOGUE',id:0}]},
-    insert:{insert:'actions',index:0,value:{action:'SHOW_DIALOGUE',id:0}},
-    do:{do:{get:'value'}}, return:{return:true}
+function firstId(db,table) {
+  return db.related(table)[0]?.id ?? ''
+}
+function target(db,landing=true) {
+  const row = require('./split-events.cjs').targets(db).find(r=>r.entityIid && (!landing || r.landing!==false))
+  return {levelIid:row?.levelIid ?? '',entityIid:row?.entityIid ?? ''}
+}
+function condition(type,db) {
+  switch (type) {
+    case 'Switch': return {type,key:firstId(db,'events/flags') || 'switch',value:true}
+    case 'Flag': return {type,id:firstId(db,'events/flags'),value:true}
+    case 'SelfSwitch': return {type,key:'A',value:true}
+    case 'Variable': case 'VariableAtLeast': return {type,key:'response',value:0}
+    case 'Item': return {type,itemId:firstId(db,'inventory/items'),amount:1}
+    case 'Actor': case 'Recruited': case 'CanRemoveActor': case 'Alive': case 'Leader':
+      return {type,actorId:firstId(db,'actors/actors')}
+    case 'PartySpace': case 'PartySizeAtLeast': case 'Gold': case 'Food': return {type,amount:1}
+    case 'Region': return {type,id:0}
+    case 'SourceEntity': return {type,entityIid:target(db,false).entityIid}
+    case 'ReturnStack': return {type,min:1}
+    case 'ReturnLevel': return {type,levelIid:target(db,false).levelIid}
+    case 'Any': return {type,branches:[[condition('Switch',db)]]}
+    case 'Not': return {type,condition:condition('Switch',db)}
+    default: throw Error('不支持的条件 · '+type)
   }
-  const first = table=>db.related(table)[0]?.id ?? ''
-  const dialogue = {type:'ShowDialogue',dialogueId:first('text/dialogues')}
-  const options = {
-    ShowText:{type:'ShowText',text:''}, ShowDialogue:dialogue,
-    CallCommon:{type:'CallCommon',id:first('events/common-events'),args:{}},
-    SetFlag:{type:'SetFlag',id:first('events/flags'),value:true},
-    If:{type:'If',condition:{op:'ge',left:{local:'value'},right:0},then:[],else:[]}
-  }
-  if (common) {
-    Object.assign(options,{
-      Switch:{type:'Switch',value:{local:'value'},cases:{0:[],1:[]},default:[]},
-      OpenShop:{type:'OpenShop',mode:{param:'mode'},session:'untilClose',goods:[{itemId:first('inventory/items')}]},
-      OpenInn:{type:'OpenInn',cost:{local:'cost'}}, Return:{type:'Return',value:0}
-    })
-    // Campaign-specific instructions target actual level/layer IIDs or lookup
-    // tables. Seed these from this project's data rather than hardcoding IDs.
-    for (const row of db.related('events/common-events')) for (const c of row.program ?? [])
-      if (['SetTerrainLayer','SetTerrainTile','ApplyTravelRule','DeployNpc','LookupPrice','LookupShop'].includes(c.type))
-        options[c.type] ??= c
-  } else {
-    const rewardItem = db.related('inventory/items').find(i=>i.legacyId>=0x17 && i.legacyId<0x80)
-    Object.assign(options,{
-      Transfer:{type:'Transfer',targetSlot:0,mode:'entry',rearm:'leaveArea',returnFrom:'actualStep',returnFacing:'entry',useTravelRules:true},
-      ReturnToParent:{type:'ReturnToParent',useTravelRules:false},
-      ClaimReward:{type:'ClaimReward',reward:{kind:'item',itemId:rewardItem?.id ?? first('inventory/items'),amount:1,allocation:'character'},
-        once:{type:'SelfSwitch',key:'A'},inventoryFull:'offerReplacement',success:[{...dialogue}],failure:[{...dialogue}],cancel:[{...dialogue}]},
-      PlayEffect:{type:'PlayEffect',cue:'TREASURE_OPENED'},
-      PlayCue:{type:'PlayCue',cueId:db.related('scenes/cues')[0]?.key ?? '',args:{}},
-      BlockStep:{type:'BlockStep'}
-    })
-  }
-  return options
 }
 
-function describe(v,depth=0) {
-  if (v===true || v===false) return v ? '是' : '否'
-  if (v==null || typeof v!=='object') return String(v ?? '')
-  if (depth>=3) return '…'
-  if (Array.isArray(v)) return v.slice(0,3).map(x=>describe(x,depth+1)).join('，')+(v.length>3?' …':'')
-  if (v.action) return v.action+' '+describe(v.id,depth+1)
-  if (v.op && Object.hasOwn(v,'left')) return [v.left,v.op,v.right].map(x=>describe(x,depth+1)).join(' ')
-  if (v.get || v.local || v.param) return v.get ?? v.local ?? v.param
-  const key = Object.keys(v)[0]
-  if (['==','!=','>=','<=','>','<','and','or'].includes(key) && Array.isArray(v[key]))
-    return v[key].map(x=>describe(x,depth+1)).join(' '+key+' ')
-  return key ? key+'('+describe(v[key],depth+1)+')' : ''
+function templates({db}) {
+  const first = table=>firstId(db,table)
+  const actorId = db.related('system/new-game')[0]?.formation?.[0] ?? first('actors/actors')
+  const flag = first('events/flags') || 'switch'
+  const picture = db.related('resources/images').find(r=>r.path?.endsWith('.png'))?.path ?? ''
+  return {
+    ShowText:{type:'ShowText',text:''},
+    ShowDialogue:{type:'ShowDialogue',dialogueId:first('text/dialogues')},
+    ShowChoices:{type:'ShowChoices',choices:['确定','取消'],key:'response'},
+    If:{type:'If',condition:condition('Switch',db),yes:[],no:[]},
+    Common:{type:'Common',id:first('events/common-events')},
+    SetSwitch:{type:'SetSwitch',key:flag,value:true},
+    SetSelfSwitch:{type:'SetSelfSwitch',key:'A',value:true},
+    SetVariable:{type:'SetVariable',key:'response',value:0},
+    AddVariable:{type:'AddVariable',key:'response',value:1},
+    AddItem:{type:'AddItem',itemId:first('inventory/items'),amount:1},
+    AddGold:{type:'AddGold',amount:1}, AddFood:{type:'AddFood',amount:1},
+    AddExperience:{type:'AddExperience',amount:1},
+    AddActor:{type:'AddActor',actorId}, RemoveActor:{type:'RemoveActor',actorId},
+    Roster:{type:'Roster',key:'rosterResult'}, LevelUp:{type:'LevelUp'},
+    ScalePartyHealth:{type:'ScalePartyHealth',percent:100}, RecoverParty:{type:'RecoverParty'},
+    Battle:{type:'Battle',actorId,troopId:first('battle/troops'),useParty:true,key:'battle_result'},
+    Shop:{type:'Shop',shopId:first('inventory/shops'),key:'shopResult'},
+    SaveGame:{type:'SaveGame'},
+    // Resolving the level/entity index can require reading external levels.
+    // Do this only after the direct-transfer template is selected.
+    get Transfer() { return {type:'Transfer',...target(db)} },
+    TransferSlot:{type:'TransferSlot',slot:0}, ReturnToParent:{type:'ReturnToParent'},
+    Move:{type:'Move',direction:'down'}, Wait:{type:'Wait',frames:30}, Sound:{type:'Sound',hz:440},
+    ScreenEffect:{type:'ScreenEffect',kind:'flash',frames:12,color:'#ffffff',strength:0.5},
+    ShowPicture:{type:'ShowPicture',path:picture}, HidePicture:{type:'HidePicture'},
+    InputSequence:{type:'InputSequence',directions:['up','down'],key:'sequenceResult',frames:256,text:'请依次输入方向。'}
+  }
 }
 
 function summary(c,db) {
   const ref = (table,id)=>db.find(table,id)?.name || id || ''
+  const on = c.value ? '开' : '关'
+  const direction = {up:'上',down:'下',left:'左',right:'右'}
+  function test(t) {
+    if (!t) return ''
+    const label = conditionLabels[t.type] ?? t.type
+    switch (t.type) {
+      case 'Any': return label+' · '+t.branches.length+' 组'
+      case 'Not': return '非（'+test(t.condition)+'）'
+      case 'Switch': case 'SelfSwitch': case 'Flag': return label+' '+ref('events/flags',t.id ?? t.key)+' = '+(t.value?'开':'关')
+      case 'Variable': case 'VariableAtLeast': return t.key+(t.type==='Variable'?' = ':' ≥ ')+t.value
+      case 'Item': return ref('inventory/items',t.itemId)+' × '+t.amount
+      default: return [label,t.actorId ? ref('actors/actors',t.actorId) : t.amount ?? t.min ?? t.id ?? t.entityIid ?? t.levelIid].join(' ')
+    }
+  }
   switch (kind(c)) {
     case 'ShowText': return c.text
-    case 'ShowDialogue': return db.find('text/dialogues',c.dialogueId)?.text || c.dialogueId
-    case 'CallCommon': return ref('events/common-events',c.id)
-    case 'SetFlag': return ref('events/flags',c.id)+' = '+(c.value?'开':'关')
-    case 'ClaimReward': return (ref('inventory/items',c.reward?.itemId) || c.reward?.kind)+' × '+describe(c.reward?.amount)
-    case 'PlayEffect': return c.cue
-    case 'PlayCue': return db.related('scenes/cues').find(v=>v.key===c.cueId)?.label || c.cueId
-    case 'Transfer': return '目标槽位 '+c.targetSlot+' · '+c.mode
-    case 'ReturnToParent': return c.useTravelRules?'按移动规则返回':'直接返回'
-    case 'SetTerrainLayer': return c.mode+' · '+c.layerIid
-    case 'SetTerrainTile': return '图块 '+c.tile
-    case 'OpenShop': return (c.goods?.length ?? 0)+' 件商品'
-    case 'If': return describe(c.condition)
-    case 'for': return c.for+' ∈ '+describe(c.in)
-    case 'set': case 'append': case 'append_array': case 'insert': return c[kind(c)]+' ← '+describe(c.value)
-    default: return describe(c.type ? c.value ?? c.name ?? c.id : c[kind(c)])
+    case 'ShowDialogue': {
+      const row = db.find('text/dialogues',c.dialogueId)
+      return row?.eventId ? c.dialogueId+' → 公共事件 · '+ref('events/common-events',row.eventId) : row?.text || c.dialogueId
+    }
+    case 'ShowChoices': return (c.choices ?? []).join(' / ')+' → '+c.key
+    case 'CallCommon': case 'Common': return ref('events/common-events',c.id)
+    case 'SetFlag': case 'SetSwitch': return ref('events/flags',c.id ?? c.key)+' = '+on
+    case 'SetSelfSwitch': return c.key+' = '+on
+    case 'SetVariable': case 'AddVariable': return c.key+(c.type==='SetVariable'?' = ':' += ')+c.value
+    case 'AddItem': return ref('inventory/items',c.itemId)+' × '+c.amount
+    case 'AddActor': case 'RemoveActor': return ref('actors/actors',c.actorId)+(c.reserve?' · 后备':'')
+    case 'Battle': return ref('battle/troops',c.troopId)+' → '+c.key
+    case 'Shop': return ref('inventory/shops',c.shopId)+' → '+c.key
+    case 'Roster': return '→ '+c.key
+    case 'If': return test(c.condition)
+    case 'TransferSlot': return '槽位 '+(c.targetSlot ?? c.slot)
+    case 'Transfer': return db.related('events/map-events').find(r=>r.entityIid===c.entityIid)?.name || c.entityIid
+    case 'Move': return direction[c.direction]
+    case 'InputSequence': return (c.directions ?? []).map(d=>direction[d]).join(' ')+' → '+c.key
+    case 'Wait': return c.frames+' 帧'
+    case 'Sound': return c.hz+' Hz'
+    case 'ScreenEffect': return (require('./split-event-fields.cjs').effects[c.kind] ?? c.kind)+' · '+c.frames+' 帧'
+    case 'ScalePartyHealth': return c.percent+'%'
+    case 'ShowPicture': return c.path
+    default: return c.amount ?? c.name ?? c.id ?? ''
   }
 }
 
@@ -158,8 +172,7 @@ function editor(doc,ctx,original,accept) {
   const kinds = new Set([...Object.keys(choices),type])
   for (const key of kinds) node(picker,'option',null,caption(key)).value = key
   picker.value = type
-  // The same operation can carry dialect-specific metadata. Clone the whole
-  // original instruction, and keep its subprograms out of the parameter form.
+  // Changing type must never silently discard existing branch commands.
   if (original && branches(original).some(({owner,key})=>owner[key]?.length)) picker.disabled = true
   const body = node(form,'div','fields')
   const footer = node(form,'div','footer')
@@ -169,12 +182,18 @@ function editor(doc,ctx,original,accept) {
   function draw() {
     body.replaceChildren()
     draft = structuredClone(original && picker.value===type ? original : choices[picker.value])
-    const skip = ['type', ...branches(draft).map(({owner,key})=>owner===draft ? key : 'cases')]
-    if (ctx.trigger==='Search' && !['ShowText','ShowDialogue','SetFlag','PlayEffect'].includes(picker.value))
-      node(body,'p','hint split-warning',picker.value==='ClaimReward'
-        ? '领取奖励需要宝箱或隐藏物品的存档槽、独立开关和对应的成功、失败、取消分支。'
-        : '普通调查页仅执行显示文字、显示对白、开关操作和播放效果。此指令可保存，但当前试玩不支持在普通调查页执行。')
-    const fields = require('./split-event-fields.cjs').render(body,draft,{db:ctx.db,skip})
+    if (original && picker.value!==type && [type,picker.value].every(k=>k==='Transfer' || k==='TransferSlot')) {
+      // Changing the target form does not change the behavior on arrival.
+      const copy = structuredClone(original)
+      for (const key of ['type','targetSlot','slot','levelIid','entityIid']) delete copy[key]
+      draft = {...draft,...copy}
+    }
+    const skip = ['type', ...branches(draft).map(({key})=>key)]
+    if (draft.type==='ShowChoices')
+      node(body,'p','hint','结果变量记录选项序号，从 0 开始。按 Esc 取消时为 -1。可在后续「条件分支」中用「变量等于」判断。')
+    const fields = require('./split-event-fields.cjs').render(body,draft,{
+      db:ctx.db,skip,sourceEntityIid:ctx.sourceEntityIid,program:ctx.program
+    })
     if (skip.length>1) node(body,'p','hint','在执行内容列表中分别编辑各分支的指令。')
     else if (!fields.childElementCount) node(body,'p','hint','此指令无需参数。')
   }
@@ -209,6 +228,7 @@ function editor(doc,ctx,original,accept) {
 }
 
 function render(parent,commands,ctx) {
+  ctx = {...ctx,program:commands}
   const doc = parent.ownerDocument
   const container = parent.closest('dialog') ?? parent
   const bar = node(ctx.toolbar ?? parent,'div','toolbar')
@@ -250,19 +270,19 @@ function render(parent,commands,ctx) {
   }
   function copy() {
     if (!selected) return
-    clipboard = {story:!!ctx.story,value:structuredClone(selected.items[selected.index])}
+    clipboard = structuredClone(selected.items[selected.index])
     pasteButton.disabled = false
     for (const b of targets) b.hidden = false
   }
   function paste() {
     if (pasteButton.disabled) return
-    mutate(()=>insert(selected?.items ?? commands,selected ? selected.index+1 : commands.length,structuredClone(clipboard.value)))
+    mutate(()=>insert(selected?.items ?? commands,selected ? selected.index+1 : commands.length,structuredClone(clipboard)))
   }
   button(bar,'add','＋ 指令',()=>add(commands,commands.length),'blue').title = '在末尾添加指令'
   const editButton = button(bar,'edit','编辑',edit)
   const copyButton = button(bar,'copy','复制',copy)
   const pasteButton = button(bar,'paste','粘贴',paste)
-  pasteButton.disabled = clipboard?.story!==!!ctx.story
+  pasteButton.disabled = !clipboard
   const up = button(bar,'up','↑',()=>move(-1),'dark')
   const down = button(bar,'down','↓',()=>move(1),'dark')
   up.title = '上移指令'
@@ -321,7 +341,7 @@ function render(parent,commands,ctx) {
     }
     button(empty,'append','◇  添加指令',()=>editor(doc,ctx,null,append))
     if (branch) {
-      const b = button(empty,'paste-here','粘贴到此处',()=>append(structuredClone(clipboard.value)),'dark')
+      const b = button(empty,'paste-here','粘贴到此处',()=>append(structuredClone(clipboard)),'dark')
       b.hidden = pasteButton.disabled
       targets.push(b)
     }
@@ -348,4 +368,4 @@ function render(parent,commands,ctx) {
   }
 }
 
-module.exports = {render,kind,caption,summary}
+module.exports = {render,kind,caption,summary,branches,templates,conditionLabels,condition,target}

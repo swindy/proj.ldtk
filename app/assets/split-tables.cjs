@@ -12,9 +12,9 @@ const labels = {
   settings:'系统设置', 'new-game':'开局状态', input:'按键', types:'类型字典',
   actors:'角色与武将', classes:'自定义职业', loadouts:'默认装备', 'roster-rules':'招募与队伍限制',
   'soldier-curves':'兵力表', progression:'升级与奖励',
-  items:'物品', weapons:'武器', armors:'防具', accessories:'饰品', 'loot-groups':'掉落组', 'loot-rules':'掉落分配',
+  items:'物品', shops:'商店与旅店', weapons:'武器', armors:'防具', accessories:'饰品', 'loot-groups':'掉落组', 'loot-rules':'掉落分配',
   skills:'技能与计策', schools:'习得流派', 'enemy-profiles':'敌方技能组合', assignments:'角色技能配置', states:'自定义状态',
-  troops:'自定义敌群', battles:'敌群 · 固定战斗', formations:'阵型', encounters:'区域遇敌', 'rift-troops':'特殊区域敌群', rules:'战斗参数',
+  troops:'敌人与敌群', battles:'固定战斗', formations:'阵型', encounters:'区域遇敌', 'rift-troops':'特殊区域敌群', rules:'战斗参数',
   'map-events':'地图事件', 'common-events':'公共事件', flags:'开关与标志', variables:'变量',
   stages:'演出参数', cues:'演出片段', director:'演出调度', title:'标题画面', opening:'开场流程', ending:'结局流程',
   dialogues:'对白', terms:'自定义用语', 'ui-strings':'界面用语', menus:'菜单文本与布局', layout:'文字布局',
@@ -44,4 +44,10 @@ function title(name) {
   return Object.hasOwn(labels,short) ? labels[short] : short
 }
 
-module.exports = {registry,title,groups,keyFields}
+// ProjectData.read selects these tables in TableDatabase.names and TableEvents.names.
+const runtimeTables = new Set([
+  'system/new-game','actors/actors','resources/actor-visuals',
+  'inventory/items','inventory/weapons','inventory/armors','inventory/shops',
+  'skills/skills','battle/troops',MAP,'events/common-events','text/dialogues'
+])
+module.exports = {registry,title,groups,keyFields,runtimeTables}

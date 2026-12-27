@@ -14,7 +14,7 @@ class DatabaseImages {
 		{key:"battlerId", label:"战斗图"}
 	];
 
-	public static function render(parent:Dynamic, row:Dynamic, atlas:String->Null<String>, changed:Void->Void, fixedCharacter=false):Void {
+	public static function render(parent:Dynamic, row:Dynamic, atlas:String->Null<String>, changed:Void->Void):Void {
 		EventUi.styles(parent.ownerDocument,"database-images");
 		final box = EventUi.node(parent,"div","db-images");
 		for (field in fields) {
@@ -39,13 +39,6 @@ class DatabaseImages {
 					EventUi.node(view,"span","db-image-empty",id == null ? "＋ 选择" : "编号 "+id);
 			}
 			refresh();
-			// V2 indexes walking textures by characterId. Editing it in place
-			// would overwrite another character's entry at runtime.
-			if( fixedCharacter && key=="characterId" ) {
-				tile.disabled = true;
-				tile.title = "行走图按角色编号索引，可在角色图像表编辑帧";
-				continue;
-			}
 			tile.onclick = () -> pick(tile,key,field.label,atlas(atlasId),Reflect.field(row,key),id -> {
 				if (Reflect.field(row,key) == id) return;
 				Reflect.setField(row,key,id);

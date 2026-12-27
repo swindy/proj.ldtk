@@ -51,8 +51,10 @@ class MapEventDialog {
 	static final flags:Choices = [["walkAnime","步行动画"], ["stepAnime","踏步动画"], ["directionFix","固定朝向"], ["through","穿透"]];
 	static var clipboard:Null<EventPage>;
 	static var splitClipboard:Null<EventPage>;
+	static var commonClipboard:Null<EventPage>;
 	static final splitTriggers:Choices = [
-		["ActionButton","确定键"], ["PlayerTouch","玩家接触"], ["Search","调查"]
+		["ActionButton","确定键"], ["PlayerTouch","玩家接触"], ["PlayerStep","玩家移动一步"],
+		["Search","调查"], ["EventTouch","事件接触"], ["Autorun","自动执行"], ["Parallel","并行处理"]
 	];
 
 	final doc:Document;
@@ -237,6 +239,10 @@ class MapEventDialog {
 			}
 			try splitUi.validate(event,common,split)
 			catch( e:Dynamic ) {
+				if( e?.pageIndex != null && e.pageIndex != pageIndex ) {
+					pageIndex = e.pageIndex;
+					render();
+				}
 				notify(e?.message ?? Std.string(e),true);
 				return false;
 			}
@@ -534,11 +540,10 @@ class MapEventDialog {
 		if (page.movement != null)
 			for (k in Reflect.fields(page.movement)) Reflect.setField(movement,k,Reflect.field(page.movement,k));
 		function set(k:String,v:Dynamic) change(() -> {
-			if( split!=null && page.movement!=null ) Reflect.setField(page.movement,k,v);
-			else {
-				Reflect.setField(movement,k,v);
-				page.movement = movement;
-			}
+			// Fixed V2 movement may contain only a type. Populate missing speed
+			// and frequency when switching to a mode which requires them.
+			Reflect.setField(movement,k,v);
+			page.movement = movement;
 		});
 		final moving = panel("自主移动","me-move");
 		function mode(label:String,k:String,values:Choices) {
@@ -584,33 +589,35 @@ class MapEventDialog {
 		final fields = node(dialog,"div","me-form me-header");
 		input(node(fields,"label",null,"名称"),"name",event.name,v -> event.name=v);
 		input(node(fields,"label",null,"备注"),"note",event.note,v -> event.note=v);
-		if( common ) {
+		if( common && event.pages==null ) {
 			splitUi.commonHeader(fields,event,split,editField);
 			return;
 		}
 		final pages = event.pages;
 		final tools = node(fields,"div","me-actions");
-		function emptyPage():EventPage return split!=null ? splitUi.blankPage() : blank();
+		function emptyPage():EventPage return split!=null ? splitUi.blankPage(common) : blank();
+		function copiedPage():EventPage return common ? commonClipboard : split!=null ? splitClipboard : clipboard;
 		button(tools,"new-page","新建事件页",() -> change(() -> {
 			pageIndex = pages.length;
 			pages.push(emptyPage());
 		}));
 		var paste:ButtonElement = null;
 		button(tools,"copy-page","复制事件页",() -> {
-			if( split!=null ) splitClipboard = copy(page);
+			if( common ) commonClipboard = copy(page);
+			else if( split!=null ) splitClipboard = copy(page);
 			else clipboard = copy(page);
 			paste.disabled = false;
 			notify("已复制第 "+(pageIndex+1)+" 页");
 		},page==null);
 		paste = button(tools,"paste-page","粘贴事件页",() -> change(() -> {
 			if( pages.length>0 ) pageIndex++;
-			pages.insert(pageIndex,copy(split!=null ? splitClipboard : clipboard));
-		}),split!=null ? splitClipboard==null : clipboard==null);
+			pages.insert(pageIndex,copy(copiedPage()));
+		}),copiedPage()==null);
 		paste.title = "复制到当前页后方";
 		button(tools,"delete-page","删除事件页",() -> change(() -> {
 			pages.splice(pageIndex,1);
 			if (pageIndex >= pages.length) pageIndex = pages.length==0 ? 0 : pages.length-1;
-		}),split==null ? pages.length==1 : page==null);
+		}),common || split==null ? pages.length<=1 : page==null);
 		button(tools,"clear-page","清空事件页",() -> change(() -> pages[pageIndex]=emptyPage()),page==null);
 
 		final tabs = node(dialog,"div","me-form me-tabs");
@@ -632,7 +639,7 @@ class MapEventDialog {
 			pageIndex += d;
 			pages.insert(pageIndex,page);
 		});
-		if( split!=null ) {
+		if( split!=null && !common ) {
 			var source:Dynamic = event;
 			checkbox(tabs,"enabled","启用",source.enabled==true,v->change(()->source.enabled=v,false));
 			input(node(tabs,"label","me-order","执行顺序"),"order",source.order,v->source.order=v,"number");
@@ -647,11 +654,13 @@ class MapEventDialog {
 		final editingCommands = doc.activeElement?.closest(".me-right") != null;
 		final scroll = dialog.querySelector(".me-left")?.scrollTop ?? 0;
 		dialog.textContent = "";
-		final page = common ? null : event.pages[pageIndex];
+		final program = common && event.pages==null;
+		dialog.classList.toggle("v2-program",program);
+		final page = program ? null : event.pages[pageIndex];
 		header(page);
 		final body = node(dialog,"div","me-body");
 		final left = node(body,"div","me-left me-form");
-		if( common ) splitUi.commonDetails(left,event,split,editField);
+		if( common ) splitUi.commonDetails(left,event,split,editField,page);
 		else if( page==null ) splitUi.pageOptions(left,null,event,split,editField);
 		else details(left,page);
 		final right = node(body,"section","me-right");
@@ -670,12 +679,13 @@ class MapEventDialog {
 		notify();
 		if( split!=null ) {
 			var source:Dynamic = event;
-			if( !common && page==null ) {
+			if( !program && page==null ) {
 				node(content,"p","me-hint","此事件没有事件页。可保留位置锚点，或新建事件页来添加指令。");
-				button(content,"add-page","新建事件页",()->change(()->event.pages.push(splitUi.blankPage())));
+				button(content,"add-page","新建事件页",()->change(()->event.pages.push(splitUi.blankPage(common))));
 			}
-			else EventUi.asset("split-commands.cjs").render(content,common ? source.program : page.commands,{
-				db:split, common:common, story:source.dialect=="StoryProgram", trigger:page?.trigger, toolbar:toolbar, change:change
+			else EventUi.asset("split-commands.cjs").render(content,program ? source.program : page.commands,{
+				db:split, common:common, sourceEntityIid:common ? null : source.entityIid,
+				trigger:page?.trigger, toolbar:toolbar, change:change
 			});
 			if( options.library==true ) notify("确认后请在"+(options.database==true?"数据库应用修改":"事件库保存"));
 		}

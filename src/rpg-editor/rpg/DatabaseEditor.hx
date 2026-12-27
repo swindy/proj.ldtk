@@ -23,6 +23,7 @@ class DatabaseEditor {
 	final selected:Map<String,Int> = [];
 	var db:Null<DatabaseModel>;
 	var split:Dynamic;
+	var runtimeTables:Dynamic;
 	var table:String;
 	var view:Null<String>;
 	var tableSearch:Dynamic;
@@ -45,6 +46,7 @@ class DatabaseEditor {
 		var path = host.projectPath();
 		if( Events.isSplit(path) ) {
 			split = EventUi.asset("split-database.cjs").create(path);
+			runtimeTables = EventUi.asset("split-tables.cjs").runtimeTables;
 			root.classList.add("db-split");
 			tableSearch = node(node(nav,"div","db-filter"),"input");
 			tableSearch.type = "search";
@@ -61,7 +63,7 @@ class DatabaseEditor {
 				}
 				addTab(section,c.id,c.label,c.table,c.view==true);
 			}
-			if( initial=="actors" && !Lambda.exists(tabs,c->c.id=="actors") )
+			if( !isProjectTab(initial) && !Lambda.exists(tabs,c->c.id==initial) )
 				initial = tabs.length>0 ? tabs[0].id : "entities";
 			var native = node(nav,"section","db-project-tabs");
 			for( id in ["entities","tilesets"] ) addTab(native,id,DatabaseModel.label(id));
@@ -94,11 +96,15 @@ class DatabaseEditor {
 		tab.dataset.dbTab = id;
 		if( derived ) {
 			tab.dataset.dbView = path;
-			tab.title = id=="enemies" ? "敌人 · 普通兵、敌将、敌方装备与技能" : label+" · game/"+path+".json";
+			tab.title = label+" · game/"+path+".json";
 		}
 		else {
 			if( path!=null ) tab.dataset.dbTable = path;
 			tab.title = path==null ? label : label+" · game/"+path+".json";
+		}
+		if( path!=null ) {
+			tab.dataset.runtime = runtimeTables.has(path) ? "direct" : "reference";
+			tab.title += runtimeTables.has(path) ? " · 试玩读取" : " · 辅助配置，试玩不直接读取";
 		}
 		var icon = switch id {
 			case "actors","enemies","entities": "entity";
@@ -218,8 +224,8 @@ class DatabaseEditor {
 		records.replaceChildren();
 		list = null;
 		rows = [];
-		hint.textContent = view=="enemies" ? "与角色共用名称、图像和基础能力，普通兵按章节设置  ·  Ctrl+S 应用全部修改"
-			: split!=null && !isProjectTab(id) ? "game/"+table+".json  ·  Ctrl+S 应用全部修改" : switch id {
+		hint.textContent = split!=null && !isProjectTab(id)
+			? (runtimeTables.has(table) ? "试玩读取" : "辅助配置，试玩不直接读取")+"  ·  game/"+table+".json  ·  Ctrl+S 应用全部修改" : switch id {
 			case "entities","tilesets": "实体和图块集直接修改工程，取消只放弃数据库草稿";
 			case "actors": "试玩读取名称、基础能力和技能。图像、职业和装备保存在数据库中";
 			case "enemies","troops": "敌人和敌群共用记录，分别编辑能力和编队奖励";
@@ -341,7 +347,6 @@ class DatabaseEditor {
 		if( row==null || busy ) return;
 		EventLibrary.editSplit(root.ownerDocument,split,table=="events/common-events",row,host.atlas,true,next->{
 			split.updateEvent(table,row,next);
-			if( view=="shops" ) { show(category); return; }
 			changed();
 			render();
 		});
@@ -358,26 +363,23 @@ class DatabaseEditor {
 				for( tab in info.links ) action(box,"goto-"+tab.id,tab.label,()->show(tab.id));
 				if( view==null && split.canAdd(table) ) action(box,"first","＋ 新建记录",()->add(false),"blue");
 			}
-			else if( view=="shops" ) {
-				EventUi.asset("split-shops.cjs").render(detail,split,row,{changed:changed, refresh:render, editEvent:openEvent});
-			}
 			else if( isEventTable() ) {
 				EventUi.styles(root.ownerDocument,"split-events");
 				EventUi.asset("split-events.cjs").summary(detail,table=="events/common-events",row,editEvent,split);
 			}
 			else EventUi.asset("split-form.cjs").render(detail,split,table,row,{
 				changed:changed, refresh:render,
-				enemy:view=="enemies", view:view,
-				showEnemy:(actor:Dynamic)->{
-					var enemies:Array<Dynamic> = split.enemyRows();
-					var target = enemies.indexOf(actor);
+				view:view,
+				showMember:(targetTable:String,member:Dynamic)->{
+					var target:Int = split.rows(targetTable).indexOf(member);
 					if( target>=0 ) {
-						selected.set("enemies",target);
-						show("enemies");
+						selected.set(targetTable,target);
+						var targetTab = nav.querySelector('[data-db-table="'+targetTable+'"]');
+						if( targetTab!=null ) show(targetTab.dataset.dbTab);
 					}
 				},
 				battler:(el:Dynamic,id:Null<Int>)->DatabaseImages.battler(el,id,host.atlas),
-				images:(el:Dynamic,visual:Dynamic,update:Void->Void)->DatabaseImages.render(el,visual,host.atlas,update,true)
+				images:(el:Dynamic,visual:Dynamic,update:Void->Void)->DatabaseImages.render(el,visual,host.atlas,update)
 			});
 		}
 		else switch category {

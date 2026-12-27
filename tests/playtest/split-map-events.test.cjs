@@ -92,6 +92,8 @@ test('V2 map sessions preserve zero-page markers, reject anchor deletion and reu
   const point = open('marker1')
   assert.deepEqual(point.event,marker)
   await assert.rejects(point.remove(),/引用/)
+  await assert.rejects(point.save({...point.event,enabled:false}),/起点/)
+  await assert.rejects(point.save({...point.event,anchors:[]}),/起点/)
   await point.save({...point.event,note:'保留空页'})
   const bare = open('bare')
   assert.equal(bare.existing,true)
@@ -119,6 +121,20 @@ test('V2 cancelled or failed placement restores the mounted table and allows ret
   assert.deepEqual(fs.readFileSync(file),bytes)
   await model.save(model.event)
   assert.deepEqual(read().ids,['marker1','bare','fresh'])
+})
+
+test('V2 direct map saves cannot remove the active landing of another transfer',async t=>{
+  const {open,read} = fixture(t)
+  const point = open('marker1')
+  point.event.anchors.push({role:'landing',key:'arrival'})
+  await point.save(point.event)
+  const gate = open('bare')
+  gate.event.pages[0].commands.push({type:'Transfer',levelIid:'town',entityIid:'marker1'})
+  await gate.save(gate.event)
+  const update = open('marker1')
+  update.event.anchors.pop()
+  await assert.rejects(update.save(update.event),/落点/)
+  assert.deepEqual(read().rows,[point.event,gate.event])
 })
 
 test('V2 rejects invalid and conflicting drafts before touching map entities',async t=>{

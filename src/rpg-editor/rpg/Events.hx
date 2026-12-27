@@ -177,8 +177,14 @@ class Events {
 					final dict = Reflect.field(spec,type + "s");
 					if (value == null || !Std.isOfType(value.type,String) || !Reflect.hasField(dict,value.type)) fail(at + ".type");
 					final shape = Reflect.field(dict,value.type);
-					for (key in Reflect.fields(shape))
-						check(Reflect.field(value,key),Reflect.field(shape,key),at + "." + key,depth + 1);
+					for (key in Reflect.fields(shape)) {
+						var fieldType:String = Reflect.field(shape,key);
+						if (StringTools.endsWith(fieldType,"?")) {
+							if (!Reflect.hasField(value,key)) continue;
+							fieldType = fieldType.substr(0,fieldType.length-1);
+						}
+						check(Reflect.field(value,key),fieldType,at + "." + key,depth + 1);
+					}
 					for (key in fields) if (Reflect.hasField(value,key)) {
 						final id = Reflect.field(value,key);
 						final records:Array<Dynamic> = Reflect.field(db,Reflect.field(tables,key));
@@ -286,8 +292,10 @@ class Events {
 	}
 
 	public static function beforePlay(p:String):Void {
-		// A v2 save validates the split tables. The selected game handles its own package versions.
-		if( isSplit(p) ) return;
+		if( isSplit(p) ) {
+			EventUi.asset("split-validate.cjs").beforePlay(EventUi.asset("split-database.cjs").create(p));
+			return;
+		}
 		if (drafts.exists(p)) save(p,drafts.get(p));
 		validate(p,load(p));
 	}

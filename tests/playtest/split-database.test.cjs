@@ -19,14 +19,15 @@ function fixture(t,extra={}) {
   const tables = {
     [start]:{data:{gold:10,extra:[1,2]}},
     [actors]:{artSource:'source',rows:[{id:'actor_001',legacyId:1,name:'刘备',visualId:'portrait',
-      stats:{strength:100,custom:3},levelRange:[1,99]}]},
+      hp:100,stats:{strength:100,custom:3},levelRange:[1,99]}]},
     [loads]:{rows:[{id:'load',actorId:'actor_001',usage:'enemy',slotItems:{weapon:null}}]},
     'resources/actor-visuals':{rows:[{id:'portrait'}]},
     'actors/classes':{rows:[]},
     'inventory/items':{rows:[{id:'item_064',legacyId:64,name:'棍子',price:50,slot:'weapon'}]},
     'inventory/weapons':{rows:[{itemId:'item_064',attack:10,traits:[]}]},
-    [events]:{rows:[{entityIid:'npc',anchors:[],pages:[{commands:[{actorId:'actor_001'}]}]},
-      {entityIid:'door',anchors:[],pages:[]}]},
+    [events]:{rows:[{entityIid:'npc',order:0,anchors:[],pages:[{trigger:'ActionButton',conditions:[],
+      commands:[{type:'AddActor',actorId:'actor_001'}]}]},
+      {entityIid:'door',order:1,anchors:[],pages:[]}]},
     ...extra
   }
   const entries = new Map([
@@ -46,7 +47,7 @@ function fixture(t,extra={}) {
   return {db:split.create(session.workPath),saved}
 }
 
-test('opening settings resolve anchor keys, commander text, party slots and fallback soldiers',t=>{
+test('opening settings resolve role-specific anchor keys, party slots and independent soldiers',t=>{
   const strings='text/ui-strings'
   const {db,saved}=fixture(t,{
     [actors]:{rows:[{id:'a'},{id:'b'},{id:'c'}]},
@@ -54,10 +55,11 @@ test('opening settings resolve anchor keys, commander text, party slots and fall
     [strings]:{rows:[{id:'text1',source:'reference',sourceKey:'commander',text:'菜单'},
       {id:'text2',source:'campaignText',sourceKey:'commander',text:'开局主将'}]},
     [start]:{data:{startId:'spawn',returnPoints:['world'],commanderName:'原始记录',defaults:{soldiers:100},
-      formation:['b','a'],party:[{actorId:'a',slot:2,minimumSoldiers:50},{actorId:'b',slot:1,soldiers:0}]}}
+      formation:['b','a'],party:[{actorId:'a',slot:2,minimumSoldiers:50},{actorId:'b',slot:1,soldiers:185}]}}
   })
   const config=db.rows(start)[0]
-  assert.equal(campaign.commander(db).text,'开局主将')
+  assert.equal(campaign.soldiers(db,config,config.party[0]),100)
+  assert.equal(campaign.soldiers(db,config,config.party[1]),185)
   assert.deepEqual(campaign.anchors(db).map(a=>a.key),['spawn','world'])
   campaign.setMember(config,config.party[0],'b')
   assert.deepEqual(config.formation,['a','b'])
@@ -65,25 +67,29 @@ test('opening settings resolve anchor keys, commander text, party slots and fall
   assert.deepEqual(config.formation,['c','b'])
   assert.deepEqual(config.party.map(m=>m.actorId),['b','c'])
   db.touch(start)
-  campaign.commander(db).text='新主将'
-  db.touch(strings)
+  db.rows(events)[0].enabled=false
+  assert.throws(()=>db.save(),/起点/)
+  db.rows(events)[0].enabled=true
+  config.returnPoints=['spawn']
+  assert.throws(()=>db.save(),/返回点/)
+  config.returnPoints=['world']
   config.startId='absent'
   assert.throws(()=>db.save(),/起点/)
   config.startId='spawn'
   config.party[1].slot=2
   assert.throws(()=>db.save(),/位置/)
   config.party[1].slot=1
-  config.party[0].minimumSoldiers=0
+  config.party[0].soldiers=0
   assert.throws(()=>db.save(),/兵力/)
   assert.equal(saved(strings).rows[1].text,'开局主将')
-  config.party[0].minimumSoldiers=150
+  config.party[0].soldiers=150
   db.save()
-  assert.deepEqual(saved(strings).rows.map(r=>r.text),['菜单','新主将'])
+  assert.deepEqual(saved(strings).rows.map(r=>r.text),['菜单','开局主将'])
   assert.equal(saved(start).data.commanderName,'原始记录')
   assert.deepEqual(saved(start).data,config)
 })
 
-test('enemy view keeps actor identity, chapter sources, duplicate members and empty slots',t=>{
+test('troop members resolve in the troop table while fixed battle and rift slots use actors',t=>{
   const army = ['占位','海贼','山贼','盗贼','兵士','NPC'].map((name,legacyId)=>({
     id:'person_'+String(legacyId).padStart(3,'0'),legacyId,name,npcTemplate:legacyId===5
   }))
@@ -92,28 +98,131 @@ test('enemy view keeps actor identity, chapter sources, duplicate members and em
   const {db,saved} = fixture(t,{
     [actors]:{rows:army},
     [loads]:{rows:army.map(a=>({id:'load_'+a.id,usage:'enemy',actorId:a.id}))},
-    [troops]:{rows:[]},
+    [troops]:{rows:[{id:'group_A',name:'敌将',hp:40,attack:10,members:['person_003','person_003']},
+      {id:'person_003',name:'士兵',hp:30,attack:5,battlerId:4}]},
+    [events]:{rows:[{entityIid:'npc',order:0,anchors:[],pages:[{trigger:'ActionButton',conditions:[],
+      commands:[{type:'Battle',actorId:'person_003',troopId:'group_A',key:'battle_result'}]}]}]},
     [battles]:{rows:[{id:'group',memberSlots:['person_003','person_004','person_004',0,0]}]},
     [rift]:{rows:[{id:'rift',members:[{id:8,actorId:'person_002'},{mode:'createTroop',troopCode:4,chapter:8}]}]},
     [encounters]:{rows:[{id:'chapter_1',kind:'chapter',chapter:1,groups},{id:'chapter_2',kind:'chapter',chapter:2,groups}]}
   })
-  assert.ok(db.tabs.some(tab=>tab.id==='enemies' && tab.view))
+  assert.equal(db.tabs.find(tab=>tab.id==='troops').table,troops)
+  assert.equal(db.tabs.some(tab=>tab.id==='enemies' && tab.view),false)
   const enemies=db.enemyRows()
   assert.deepEqual(enemies.map(a=>a.name),['海贼','山贼','盗贼','兵士'])
   assert.equal(db.rows(actors)[2],enemies[1])
   assert.equal(db.name(battles,db.rows(battles)[0]),'盗贼、兵士、兵士')
   assert.equal(db.name(rift,db.rows(rift)[0]),'山贼、第8章兵士')
-  assert.deepEqual(enemies.map(actor=>{
-    const {stats,defense}=db.troopChapters(actor)[0]
-    return [stats,defense]
-  }),[[0,0],[0,0],[0,2],[3,3]])
-  const {row,stats} = db.troopChapters(enemies[1])[1]
-  row.groups[stats].stats[0]=60
-  db.touch(encounters)
+  const [party,soldier] = db.rows(troops)
+  assert.equal(db.memberActor(party.members[0],troops),soldier)
+  assert.equal(db.memberName('person_003',troops),'士兵')
+  assert.equal(db.memberName('person_003',battles),'盗贼')
+  assert.throws(()=>db.remove(troops,soldier),/引用/)
+  assert.throws(()=>db.remove(troops,party),/引用/)
+  const copy = db.add(troops,party)
+  copy.members.pop()
+  soldier.hp = 60
   db.save()
-  assert.deepEqual(saved(encounters).rows.map(chapter=>chapter.groups[0].stats[0]),[32,60])
+  assert.deepEqual(saved(encounters).rows.map(chapter=>chapter.groups[0].stats[0]),[32,32])
   assert.deepEqual(saved(actors).rows,army)
+  assert.deepEqual(saved(troops).rows.map(r=>r.members?.length),[2,undefined,1])
+  assert.equal(saved(troops).rows[1].hp,60)
+})
+
+test('new shops and troops save, clone and validate current game fields without touching events',t=>{
+  const shops = 'inventory/shops', troops = 'battle/troops', common = 'events/common-events'
+  const {db,saved} = fixture(t,{
+    [shops]:{rows:[]},[troops]:{rows:[]},
+    [common]:{rows:[{id:'shop_dispatch',pages:[{trigger:'ActionButton',conditions:[],commands:[]}]}]}
+  })
+  const original = saved(common)
+  assert.deepEqual(db.tabs.filter(tab=>tab.id==='shops').map(tab=>tab.table),[shops])
+  const shop=db.add(shops), unit=db.add(troops)
+  const copy=db.add(shops,shop)
+  copy.items.pop()
+  copy.restPerMember=0
+  assert.deepEqual(shop.items,['item_064'])
+  assert.equal(Object.hasOwn(unit,'memberSlots'),false)
+  assert.deepEqual(unit.members,[])
+  assert.ok(unit.hp>0 && unit.attack>=0)
+  db.save()
+  assert.deepEqual(saved(troops).rows,[unit])
+  assert.deepEqual(saved(shops).rows,[shop,copy])
+  assert.deepEqual(saved(common),original)
+  db.touch(troops)
+  db.touch(shops)
+  for (const [record,key,invalid] of [
+    [unit,'hp',0],[unit,'attack',-1],[unit,'members',['missing']],
+    [unit,'members',Array(7).fill(unit.id)],[unit,'drop','unknown'],
+    [shop,'items',['missing']],[shop,'items',['item_064','item_064']],
+    [copy,'rest',1],[copy,'restPerMember',-1],[copy,'food',[{cost:2,amount:0}]],
+    [shop,'acceptAll',true]
+  ]) {
+    const before = {...record}
+    record[key] = invalid
+    assert.throws(()=>db.save(),key)
+    if (Object.hasOwn(before,key)) record[key] = before[key]
+    else delete record[key]
+  }
+  db.remove(troops,unit)
+  db.remove(shops,shop)
+  db.save()
+  assert.deepEqual(saved(shops).rows,[copy])
   assert.deepEqual(saved(troops).rows,[])
+})
+
+test('shop deletion follows nested Shop instructions and ignores a matching event ID',t=>{
+  const shops='inventory/shops', common='events/common-events'
+  const {db,saved}=fixture(t,{
+    [shops]:{rows:[{id:'shop_food',name:'粮店',food:[{cost:10,amount:30}]}]},
+    [common]:{rows:[{id:'shop_food',pages:[{trigger:'ActionButton',conditions:[],
+      commands:[{type:'Shop',shopId:'shop_food',key:'shopResult'}]}]}]}
+  })
+  const shop=db.rows(shops)[0]
+  assert.throws(()=>db.remove(shops,shop),/引用/)
+  db.rows(common)[0].pages[0].commands=[]
+  db.touch(common)
+  db.remove(shops,shop)
+  db.save()
+  assert.deepEqual(saved(shops).rows,[])
+  assert.equal(saved(common).rows[0].id,'shop_food')
+})
+
+test('V2 runtime validation rejects bad rows before publication and retains a correctable draft',t=>{
+  const skills='skills/skills', text='text/dialogues', common='events/common-events', items='inventory/items'
+  const {db,saved}=fixture(t,{
+    [skills]:{rows:[{id:'fire',name:'火',cost:1,power:3}]},
+    [text]:{rows:[{id:'intro',eventId:'start'}]},
+    [common]:{rows:[{id:'start',program:[]}]}
+  })
+  const s=db.rows(start)[0], actor=db.rows(actors)[0], skill=db.rows(skills)[0]
+  const dialogue=db.rows(text)[0], item=db.rows(items)[0]
+  const keys=[actors,skills,text,start,items,common]
+  const before=keys.map(saved)
+  for (const table of keys) db.touch(table)
+  s.gold=60
+  for (const [row,key,value,reason] of [
+    [s,'sp',65536,/sp/],[s,'gold',0x1000000,/gold/],[s,'experience',0.1,/整数/],
+    [s,'initialVariables',{town:2147483648},/town/],[s,'introEvent','unknown',/开场事件/],
+    [actor,'skillIds',['fire','fire'],/重复/],[actor,'skillIds',['ice'],/ice/],
+    [actor.stats,'attack',-1,/attack/],[actor,'hp',0,/兵力/],
+    [item,'price',65536,/价格/],[skill,'cost',65536,/消耗/],[skill,'name','',/名称/],
+    [dialogue,'eventId','unknown',/对白/]
+  ]) {
+    const original=Object.getOwnPropertyDescriptor(row,key)
+    row[key]=value
+    assert.throws(()=>db.save(),reason)
+    assert.ok(db.changed())
+    assert.deepEqual(keys.map(saved),before)
+    if (original) Object.defineProperty(row,key,original)
+    else delete row[key]
+  }
+  s.initialItems=[item.id,item.id]
+  s.introEvent='start'
+  actor.skillIds=['fire']
+  db.save()
+  assert.deepEqual(saved(start).data,s)
+  assert.deepEqual(saved(actors).rows[0].skillIds,['fire'])
 })
 
 test('v2 edits rows and singleton data together, preserving extensions across repeated saves',t=>{

@@ -6,12 +6,12 @@ const storage = require('./project-storage.cjs')
 const {registry, title, groups, keyFields} = require('./split-tables.cjs')
 const content = require('./split-content.cjs')
 const character = require('./split-character.cjs')
-const shops = require('./split-shops.cjs')
 const campaign = require('./split-campaign.cjs')
 
 const ACTORS = 'actors/actors', LOADS = 'actors/loadouts', ITEMS = 'inventory/items'
 const VISUALS = 'resources/actor-visuals', SKILLS = 'skills/skills'
 const ENCOUNTERS = 'battle/encounters', BATTLES = 'battle/battles', RIFTS = 'battle/rift-troops'
+const TROOPS = 'battle/troops', SHOPS = 'inventory/shops'
 const gear = {
   'inventory/weapons': {slot:'weapon',stats:{attack:0,defense:0,coefficient:0,doubleHit:false,traits:[],pose:1}},
   'inventory/armors': {slot:'armor',stats:{typeId:'slot_armor',slot:'armor',attack:0,defense:0,traits:[]}},
@@ -19,7 +19,7 @@ const gear = {
 }
 const parse = text => JSON.parse(text.replace(/^\uFEFF/,''))
 const order = ['actors','inventory','skills','battle','events','system','text','scenes','resources','compat']
-const battleOrder = [BATTLES,RIFTS,ENCOUNTERS,'battle/formations','battle/rules','battle/troops']
+const battleOrder = [TROOPS,BATTLES,RIFTS,ENCOUNTERS,'battle/formations','battle/rules']
 const groupOf = table => table.split('/')[0]
 const rank = (list,key) => list.includes(key) ? list.indexOf(key) : list.length
 const tabOrder = (a,b) => rank(order,groupOf(a))-rank(order,groupOf(b))
@@ -33,14 +33,15 @@ const templates = {
     growth:{curveId:null,profiled:false,enemyLevel:1},skillIds:[],tacticProfile:0,levelRange:[1,99],
     recruit:{enabled:0,initialEncounter:0},allySoldierCode:0,enemySoldierCode:0,weaponTypeId:null,terrainAffinity:null},
   'actors/classes': {name:'新职业',description:'',skillIds:[]},
-  [ITEMS]: {name:'新物品',originalName:'',kind:'item',price:0,displayPrice:0,heal:0,description:'',slot:null},
+  [ITEMS]: {name:'新物品',originalName:'',kind:'item',price:0,displayPrice:0,heal:0,sellable:true,description:'',slot:null},
+  [SHOPS]: {name:'新商店',items:[],sell:false,acceptAll:false,repeat:true},
   [SKILLS]: {name:'新技能',typeId:null,cost:0,power:0,category:0,priority:0,scope:0,cursor:0,
     recovery:0,groupSelectable:false,minimumIntelligence:0,learnedAtLevels:[]},
   'skills/states': {name:'新状态',duration:1,description:''},
   'skills/schools': {orderedSkillIds:[]},
   'skills/enemy-profiles': {orderedSkillIds:[]},
-  'battle/troops': {name:'新敌群',memberSlots:[0,0,0,0,0]},
-  'events/common-events': {name:'新公共事件',mode:'flow',entry:{trigger:'Call'},program:[]},
+  [TROOPS]: {name:'新敌人',level:1,hp:100,attack:10,defense:0,members:[]},
+  'events/common-events': {name:'新公共事件',program:[]},
   'text/terms': {name:'新用语',value:''},
   'text/dialogues': {label:'新对白',text:'',revised:true},
   'system/types': {name:'新类型',kind:'weapon',code:0},
@@ -67,13 +68,16 @@ function validateNumbers(value,at) {
     for (const key of Object.keys(value)) validateNumbers(value[key],at+'.'+key)
 }
 
-// Event instructions can also use positional references deep in an array.
-// Compare decoded values rather than substrings of the JSON on disk.
-function references(value,id) {
-  if (!value || typeof value!=='object') return value===id
+// Shop and troop IDs are scoped to their tables. For example, shop_food
+// names both a store and its public event. Follow the actual reference
+// fields, including member IDs in arrays and commands in nested branches.
+const linkFields = {[SHOPS]:new Set(['shopId']), [TROOPS]:new Set(['members','troopId'])}
+function references(value,id,keys,field) {
+  if (!value || typeof value!=='object') return value===id && (!keys || keys.has(field))
   for (const key of Object.keys(value)) {
+    if (field==null && key==='id') continue
     if (['name','label','text','description','note','originalName','styleName'].includes(key)) continue
-    if (references(value[key],id)) return true
+    if (references(value[key],id,keys,Array.isArray(value) ? field : key)) return true
   }
   return false
 }
@@ -89,8 +93,6 @@ class SplitDatabase {
     this.keys = new WeakMap()
   }
 
-  // The event tools also create a database. Only the database panel needs
-  // to inspect the common programs for derived views such as shops.
   get tabs() {
     if (this._tabs) return this._tabs
     const used = new Set(['entities','tilesets'])
@@ -106,13 +108,6 @@ class SplitDatabase {
       if (index<0 || used.has(entry.id)) return
       used.add(entry.id)
       tabs.splice(index,0,{...entry,view:true})
-    }
-    if (this.tables.has(ACTORS)) insert(tabs.findIndex(t=>groupOf(t.table)==='battle'),
-      {id:'enemies',label:'敌人',group:groups.battle,table:ACTORS})
-    if (shops.hasShops(this)) {
-      const index = tabs.findIndex(t=>t.table===ITEMS)
-      insert(index<0 ? tabs.findIndex(t=>t.table==='events/common-events') : index+1,
-        {id:'shops',label:'商店与旅店',group:index<0 ? groups.events : groups.inventory,table:'events/common-events'})
     }
     for (const entry of content.views)
       insert(tabs.findIndex(t=>t.table===entry.table),{...entry,group:groups.resources})
@@ -135,11 +130,7 @@ class SplitDatabase {
   }
 
   rows(table) { return this.file(table).rows }
-  viewRows(id) {
-    if (id==='enemies') return this.enemyRows()
-    if (id==='shops') return shops.rows(this)
-    return content.rows(id,this)
-  }
+  viewRows(id) { return content.rows(id,this) }
   empty(table,view) {
     const [message,links] = campaign.empty(table,view)
     return {message,links:this.tabs.filter(t=>links.includes(t.view ? t.id : t.table))}
@@ -154,48 +145,49 @@ class SplitDatabase {
     return this.related(ACTORS).filter(a=>a.legacyId!==0 && !a.npcTemplate)
   }
 
-  troopChapters(actor) {
-    const chapters = []
-    for (const row of this.related(ENCOUNTERS)) {
-      if (row.kind!=='chapter' || !Array.isArray(row.groups)) continue
-      const slot = row.groups.findIndex(g=>g.actorId===actor.id)
-      if (slot<0) continue
-      // Campaign database.mjs loads the same stats/weapon for the first
-      // three types and the same defense for the first two. Bind the actual
-      // source fields so editing any of those types affects game data.
-      const stats = slot<3 ? 0 : slot
-      const defense = slot<2 ? 0 : slot
-      chapters.push({row,stats,defense})
-    }
-    return chapters
-  }
-
-  memberActor(member) {
+  // Battle event troop IDs are distinct from the actor slots in the
+  // reference tables. Always resolve a member in its owning table's domain.
+  memberActor(member,table) {
     if (!member) return null
+    if (table===TROOPS) return this.find(TROOPS,member)
     return member.mode==='createTroop'
       ? this.related(ACTORS).find(a=>a.legacyId===member.troopCode)
       : this.find(ACTORS,member.actorId ?? member)
   }
 
-  memberName(member) {
+  memberName(member,table) {
     if (!member) return ''
-    const actor = this.memberActor(member)
+    const actor = this.memberActor(member,table)
     const name = actor?.name || actor?.originalName || actor?.id || member.actorId || member.troopCode || member.id || member
     return member.mode==='createTroop' ? '第'+member.chapter+'章'+name : String(name)
   }
 
   name(table,row,view) {
-    if (view==='shops') return row.name || row.id
+    // Several hundred soldiers and stores share their display names. Include
+    // enough context to distinguish them in the list and event pickers.
+    if (table===TROOPS && row.name) {
+      if (row.members?.length) return row.name+' · '+(row.members.length+1)+' 人'
+      const owner = this.rows(TROOPS).find(r=>r.members?.includes(row.id))
+      if (owner) return row.name+' · '+(owner.name || owner.id)+' #'+(owner.members.indexOf(row.id)+1)
+    }
+    if (table===SHOPS && row.name) {
+      if (row.items?.length) {
+        const stock = row.items.slice(0,2).map(id=>this.find(ITEMS,id)?.name || id)
+        return row.name+' · '+stock.join('、')+(row.items.length>2?'…':'')
+      }
+      if (row.restPerMember!=null) return row.name+' · '+(row.restPerMember ? '每人 '+row.restPerMember+' 金' : '免费')
+      if (row.rest>0) return row.name+' · 全队 '+row.rest+' 金'
+    }
     const label = content.name(table,row,this,view) ?? character.name(this,table,row) ?? campaign.name(this,table,row)
     if (label) return label
     if (!this.file(table).data.rows) return title(table)
     const id = row[this.key(table)]
     const name = row.name || row.text || row.label
     if (name) return String(name).slice(0,120)
-    if (table===BATTLES || table===RIFTS || table==='battle/troops') {
+    if (table===BATTLES || table===RIFTS || table===TROOPS) {
       const members = row.memberSlots ?? row.members
       if (Array.isArray(members)) {
-        const names = members.map(m=>this.memberName(m)).filter(Boolean)
+        const names = members.map(m=>this.memberName(m,table)).filter(Boolean)
         if (names.length) return names.join('、')
       }
     }
@@ -268,8 +260,16 @@ class SplitDatabase {
       row.legacyId = n-1
     if ([SKILLS,'skills/schools','skills/enemy-profiles'].includes(table)) row.sourceSlot = next(rows,'sourceSlot')
     if (table==='system/types') row.code = next(rows,'code')
+    if (table===SHOPS && !source) {
+      const stock = this.related(ITEMS)
+      const item = stock.find(i=>i.price>0) ?? stock[0]
+      if (item) row.items.push(item.id)
+      else row.restPerMember = 0
+    }
     if (table===ACTORS) {
       row.visualId ??= this.related(VISUALS)[0]?.id ?? null
+      if (row.hp==null && row.stats?.hp==null && this.related('system/new-game')[0]?.defaults?.soldiers==null)
+        row.hp = 100
       // The campaign resolves one enemy loadout per actor, even for allies.
       if (this.tables.has(LOADS)) {
         const loads = this.rows(LOADS)
@@ -303,7 +303,7 @@ class SplitDatabase {
     const id = row.id ?? row.itemId
     for (const other of this.tables) {
       for (const r of this.rows(other)) {
-        if (r!==linked.get(other) && references(r,id))
+        if (r!==linked.get(other) && references(r,id,linkFields[table]))
           throw Error('「'+title(other)+'」中的 '+this.name(other,r)+' 正在引用 '+id)
       }
     }
@@ -351,7 +351,7 @@ class SplitDatabase {
     }
     character.validate(this)
     campaign.validate(this)
-    shops.validate(this)
+    require('./split-validate.cjs').validate(this)
   }
 
   save() {

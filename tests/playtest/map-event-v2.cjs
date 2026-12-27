@@ -28,7 +28,12 @@ try {
   for (const td of data.defs.tilesets) if (td.relPath) entries.set(td.relPath,source.raw(td.relPath))
   for (const table of runtime.tables) {
     const name = 'game/'+table+'.json'
-    entries.set(name,name===events ? JSON.stringify({version:1,rows:[]}) : source.raw(name))
+    if (table==='system/new-game') {
+      const start = JSON.parse(source.read(name))
+      delete start.data.startId
+      start.data.returnPoints = []
+      entries.set(name,JSON.stringify(start))
+    } else entries.set(name,name===events ? JSON.stringify({version:1,rows:[]}) : source.raw(name))
   }
   zip.pack(project,entries,{format:'ldtk-zip',version:2,project:source.project,game,rpgTilesets:true})
 } finally { source.close() }
@@ -125,6 +130,9 @@ app.on('browser-window-created',(_,win)=>{
       assert.equal(await js('document.querySelectorAll("#mapEventDialog [data-page]").length'),3)
       await click(dialog+' [data-page="1"]')
       await action('delete-page')
+      await js('((el)=>{el.value="PlayerStep";el.dispatchEvent(new Event("change",{bubbles:true}))})('+el(dialog+' [name=trigger]')+')')
+      await until('!!'+el(dialog+' [name=chanceOneIn]'))
+      await input(dialog+' [name=chanceOneIn]','4')
       if (process.env.MAP_EVENT_CAPTURE) {
         await wait(180)
         fs.writeFileSync(process.env.MAP_EVENT_CAPTURE,(await view.capturePage()).toPNG())
@@ -139,7 +147,9 @@ app.on('browser-window-created',(_,win)=>{
       const event = added.rows[0]
       assert.equal(event.name,'楼桑村村民')
       assert.equal(event.pages.length,2)
-      assert.deepEqual(event.pages[0],event.pages[1])
+      const {range,...page} = event.pages[0]
+      assert.equal(range,'self')
+      assert.deepEqual(event.pages[1],{...page,trigger:'PlayerStep',chanceOneIn:4})
       assert.equal(event.pages[0].graphic.characterId,17)
       assert.equal(event.pages[0].commands[0].text,'地图事件测试')
       await input(dialog+' [name=note]','仅改备注')

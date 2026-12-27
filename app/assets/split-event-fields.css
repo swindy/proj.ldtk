@@ -11,6 +11,9 @@
   align-items: start;
   gap: 4px;
 }
+.se-fields .se-row > button { flex-shrink: 0 }
+.se-fields .se-row > :is(input, select) { min-width: 0 }
+.se-fields .se-optional { padding-bottom: 6px; border-bottom: 1px solid var(--bg-light) }
 .se-fields :is(.se-field, .se-fold) {
   flex: 1;
   min-width: 0;
@@ -48,5 +51,9 @@
   border-left: 1px solid var(--bg-light);
 }
 .se-fields .se-actions { display: flex; gap: 2px }
+.se-fields .se-input small { white-space: pre-wrap; overflow-wrap: anywhere }
+.me-conditions .se-fields .se-row:has(> .se-actions) { flex-wrap: wrap }
+.me-conditions .se-fields .se-row:has(> .se-actions) > .se-fold { flex-basis: 100% }
+.me-conditions .se-fields .se-actions { margin-left: auto }
 .event-window .se-fields .se-actions button { width: 22px; padding-inline: 0 }
 .event-window .se-fields .se-actions button:last-child:hover { background: #b02e26 }

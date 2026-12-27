@@ -1,4 +1,6 @@
 {
+  "hp": "基础兵力", "hpGrowth": "每级兵力成长", "attackGrowth": "每级攻击成长", "skills": "技能列表",
+  "sellable": "允许出售", "initialItems": "初始物品", "introEvent": "开场公共事件", "initialVariables": "初始变量",
   "id": "ID", "legacyId": "原版编号", "name": "名称", "originalName": "原名", "styleName": "字",
   "label": "标签", "description": "说明", "note": "备注", "tags": "标签列表",
   "kind": "类别", "type": "类型", "typeId": "类型 ID", "category": "分类", "code": "代码",

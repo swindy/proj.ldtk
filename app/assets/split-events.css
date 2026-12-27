@@ -1,8 +1,11 @@
 /* Keep the LDtk page palette for both V2 entry points. */
-#mapEventDialog.v2-common[open] { grid-template-rows: auto auto minmax(260px,1fr) auto }
-#mapEventDialog.v2-common .me-header { grid-template-columns: 3fr 4fr minmax(110px,1fr) }
-#mapEventDialog.v2-common .me-header select { height: 30px }
-#mapEventDialog.v2-common .me-body { border-top: 1px solid var(--bg-light) }
+#mapEventDialog.v2-program[open] { grid-template-rows: auto auto minmax(260px,1fr) auto }
+#mapEventDialog.v2-program .me-body { border-top: 1px solid var(--bg-light) }
+.v2-common .me-left > .me-panel { flex: none }
+.v2-common .me-left .me-conditions { max-height: min(44vh,380px) }
+.v2-common .me-left label { display: grid; gap: 5px; color: var(--label) }
+.v2-common .me-tab-strip { min-width: 0 }
+@media (max-width: 960px) { .v2-common .me-tabs .me-hint { display: none } }
 .v2-event .me-left {
   grid-template-rows: repeat(5,max-content);
   grid-template-areas: "conditions conditions" "graphic move" "flags priority" "flags trigger" "extra extra";

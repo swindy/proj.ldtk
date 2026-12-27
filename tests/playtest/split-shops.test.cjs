@@ -1,99 +1,123 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const shops = require('../../app/assets/split-shops.cjs')
-const COMMON = 'events/common-events', ITEMS = 'inventory/items'
+const {render} = require('../../app/assets/split-form.cjs')
+const shops = 'inventory/shops', troops = 'battle/troops', common = 'events/common-events'
 
-function fixture() {
-  const items = [{id:'sword',name:'短剑',price:30},{id:'staff',name:'棍子',price:20}]
-  const events = [
-    {id:'shop_lookup',program:[{type:'LookupShop',validIds:[7,0],fallback:-1,
-      selectEarly:{shiftRight:4,lessThan:7},shopLookupEarly:[153,7],shopLookupLate:[0,7]}]},
-    {id:'shop_dispatch',program:[{type:'CallCommon',id:'shop_lookup'},
-      {type:'Switch',cases:{0:[{type:'CallCommon',id:'zero'}],7:[{type:'CallCommon',id:'supply'}]}}]},
-    {id:'zero',name:'初始店',program:[{type:'OpenShop',goods:[]}]},
-    {id:'supply',name:'补给店',program:[{type:'If',then:[],else:[]},{type:'OpenShop',
-      mode:{param:'mode'},goods:[{itemId:'sword',custom:99},{itemId:'sword'}]}]},
-    {id:'shop_food',program:[{type:'OpenShop',services:[{kind:'food',cost:50,amount:100}]}]},
-    {id:'inn_price',program:[{type:'LookupPrice',innPriceByParentPlace:[0,15],multiplyBy:{param:'partyCount'}}]}
-  ]
-  const originalText = JSON.stringify({rows:events})
-  const db = {
-    dirty:new Set(),tables:new Set([COMMON,ITEMS]),touch:key=>db.dirty.add(key),
-    file:()=>({originalText}),rows:key=>key===COMMON ? events : items,
-    related:key=>db.tables.has(key) ? db.rows(key) : [],
-    find:(key,id)=>db.related(key).find(r=>r.id===id)
+// Run the same form and callbacks as the split database on a small in-memory
+// catalog. Rebuild the controls when the real editor requests a refresh.
+function form(table,row,extra={}) {
+  const records = {
+    'inventory/items':[{id:'sword',name:'短剑',price:30},{id:'staff',name:'棍子',price:20}],
+    'skills/skills':[{id:'fire',name:'火计'}],
+    [table]:[row],...extra
   }
-  return {db,events,items}
-}
-
-test('shops resolve the runtime dispatch order and retain source event and item identity',()=>{
-  const {db,events,items} = fixture()
-  assert.ok(shops.hasShops(db))
-  const rows=shops.rows(db)
-  assert.deepEqual(rows.map(r=>r.id),['supply','zero','shop_food','shop_lookup','inn_price'])
-  assert.equal(rows[0].event,events[3])
-  assert.equal(rows[0].command,events[3].program[1])
-  assert.equal(rows[1].slot,0)
-  assert.equal(rows[0].name,'补给店 · 短剑 · 短剑')
-  items[0].name='铁剑'
-  assert.equal(rows[0].name,'补给店 · 铁剑 · 铁剑')
-  assert.equal(db.dirty.size,0)
-  db.tables.delete(COMMON)
-  assert.equal(shops.hasShops(db),false)
-  assert.deepEqual(shops.rows(db),[])
-})
-
-// Exercise the actual change handlers without a browser or a game checkout.
-function form(db,row) {
-  const controls = []
-  const doc = {createElement:()=>{
-    const el={ownerDocument:doc,value:'',dataset:{},setAttribute(){},appendChild(){},replaceChildren(){}}
-    controls.push(el)
+  const dirty = new Set(), links = [], elements = []
+  const db = {
+    tables:new Set(Object.keys(records)), rows:key=>records[key], touch:key=>dirty.add(key),
+    related:key=>records[key] ?? [], find:(key,id)=>db.related(key).find(r=>r.id===id),
+    key:()=>'id', memberActor:(id,t)=>db.find(t,id), memberName:(id,t)=>db.find(t,id)?.name
+  }
+  const doc = {createElement:tag=>{
+    const el = {ownerDocument:doc,tag,dataset:{},children:[],setAttribute(){},
+      get childElementCount(){return this.children.length},
+      appendChild(child){this.children.push(child); child.parentElement=this},
+      replaceChildren(){this.children.length=0}}
+    elements.push(el)
     return el
   }}
-  shops.render(doc.createElement(),db,row,{changed(){},refresh(){}})
-  return (name,value)=>{
-    const el = controls.find(c=>c.name===name)
+  function refresh() {
+    elements.length=0
+    render(doc.createElement('div'),db,table,row,{refresh,changed(){},images(){},
+      showMember:(table,r)=>links.push([table,r]),
+      battler:(el,id)=>{el.frame=id}})
+  }
+  refresh()
+  const field = name=>elements.find(c=>c.name===name)
+  function set(name,value) {
+    const el = field(name)
     assert.ok(el,name)
-    el.value = String(value)
+    assert.ok(!el.disabled,name)
+    if (el.tag==='select') assert.ok(el.children.some(o=>o.value===value),name+' option '+value)
+    el.value = value
     el.valueAsNumber = Number(value)
+    el.checked = value
     if (el.oninput) el.oninput()
     else el.onchange()
   }
+  return {dirty,links,elements,field,set}
 }
 
-test('shop, food, lookup and inn fields update only the intended slots in the common draft',()=>{
-  const {db,events} = fixture()
-  const expected=structuredClone(events)
-  const [stock,zero,food,lookup,inn] = shops.rows(db)
-  form(db,stock)('goods.0.itemId','staff')
-  expected[3].program[1].goods[0].itemId='staff'
-  form(db,zero)('goods','sword')
-  expected[2].program[0].goods.push({itemId:'sword'})
-  form(db,food)('services.0.cost',30)
-  expected[4].program[0].services[0].cost=30
-  form(db,lookup)('shopLookupEarly.1',0)
-  expected[0].program[0].shopLookupEarly[1]=0
-  form(db,inn)('innPriceByParentPlace.0',20)
-  expected[5].program[0].innPriceByParentPlace[0]=20
-  shops.validate(db)
-  assert.deepEqual([...db.dirty],[COMMON])
-  assert.deepEqual(events,expected)
+test('V2 shops edit ordered stock with distinct product choices, sell rules and event links',()=>{
+  const row = {id:'shop',name:'商店',items:['sword'],sell:true,acceptAll:true}
+  const event = {id:'dispatch',pages:[{commands:[{type:'If',yes:[{type:'Shop',shopId:'shop'}]}]}]}
+  const {dirty,elements,field,set,links} = form(shops,row,{[common]:[event]})
+  assert.equal(dirty.size,0)
+  assert.deepEqual(field('items').children.map(c=>c.value),['','staff'])
+  set('items','staff')
+  assert.equal(field('items').disabled,true)
+  field('items.1').parentElement.children[1].onclick()
+  assert.deepEqual(row.items,['staff','sword'])
+  field('items.1').parentElement.children[2].onclick()
+  set('items.0','sword')
+  set('sell',false)
+  assert.equal(field('acceptAll').disabled,true)
+  assert.deepEqual(row,{id:'shop',name:'商店',items:['sword'],sell:false,acceptAll:false})
+  const callers=elements.find(el=>el.dataset.dbPath==='callers')
+  callers.open=true
+  callers.ontoggle()
+  elements.find(el=>el.textContent==='公共 · dispatch').onclick()
+  assert.deepEqual(links,[[common,event]])
+  assert.deepEqual([...dirty],[shops])
 })
 
-test('shop validation rejects broken dispatch, stock and negative charges without blocking unrelated drafts',()=>{
-  const {db,events}=fixture()
-  db.touch(COMMON)
-  db.tables.delete(ITEMS)
-  shops.validate(db)
-  db.tables.add(ITEMS)
-  events[1].program[1].cases[7][0].id='missing'
-  assert.throws(()=>shops.validate(db),/货架 7/)
-  events[1].program[1].cases[7][0].id='supply'
-  events[3].program[1].goods[0].itemId='missing'
-  assert.throws(()=>shops.validate(db),/不存在的商品/)
-  events[3].program[1].goods[0].itemId='staff'
-  events[5].program[0].innPriceByParentPlace[0]=-1
-  assert.throws(()=>shops.validate(db),/住宿单价/)
+test('free per-member lodging, fixed prices and food packages coexist without side effects',()=>{
+  const row = {id:'inn',name:'客栈',items:[],restPerMember:0,custom:'preserved'}
+  const original = structuredClone(row)
+  const {dirty,field,set} = form(shops,row)
+  assert.equal(field('restMode').value,'restPerMember')
+  assert.equal(field('restPerMember').value,0)
+  assert.deepEqual(row,original)
+  set('restPerMember',3)
+  set('restMode','rest')
+  assert.equal(row.rest,3)
+  assert.equal('restPerMember' in row,false)
+  field('food').onclick()
+  set('food.0.amount',1000)
+  set('food.0.cost',25)
+  assert.deepEqual(row.food,[{amount:1000,cost:25}])
+  set('restMode','none')
+  assert.equal('rest' in row,false)
+  assert.equal(row.custom,'preserved')
+  assert.deepEqual([...dirty],[shops])
+})
+
+test('V2 troop panel selects same-table members, honors repeats and preserves absent optional fields',()=>{
+  const leader={id:'chief',name:'主将',hp:10,attack:1,levelOffset:10}
+  const soldier={id:'soldier',name:'士兵',hp:5,attack:1,battlerId:4}
+  const {dirty,elements,field,set,links}=form(troops,leader,{[troops]:[leader,soldier]})
+  assert.equal('members' in leader,false)
+  assert.equal('strength' in leader,false)
+  assert.equal(dirty.size,0)
+  assert.equal(field('levelOffset').value,10)
+  set('levelMode','level')
+  set('level',5)
+  assert.equal('levelOffset' in leader,false)
+  set('skills','fire')
+  set('drop','sword')
+  set('strength',0)
+  assert.equal(leader.strength,0)
+  set('strength','')
+  assert.equal('strength' in leader,false)
+  for(let i=0;i<6;i++) set('members','soldier')
+  assert.equal(field('members'),undefined)
+  assert.deepEqual(leader.members,Array(6).fill('soldier'))
+  const member=elements.find(el=>el.dataset.enemyId==='soldier')
+  assert.equal(member.children[0].frame,4)
+  assert.equal(member.children[1].textContent,'士兵')
+  member.onclick()
+  assert.deepEqual(links,[[troops,soldier]])
+  assert.deepEqual(leader.skills,['fire'])
+  assert.equal(leader.drop,'sword')
+  assert.deepEqual([...dirty],[troops])
 })
