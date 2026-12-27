@@ -5,8 +5,7 @@ const os = require('node:os')
 const path = require('node:path')
 const {execFileSync} = require('node:child_process')
 const {crc32,deflateRawSync} = require('node:zlib')
-const zip = require('../../app/assets/project-zip.cjs')
-const storage = require('../../app/assets/project-storage.cjs')
+const {ProjectZip:zip, ProjectStorage:storage} = require('./rpg-haxe.cjs')
 const {upgrade} = require('../../tools/upgrade-ldtk.cjs')
 
 function fixture(t) {

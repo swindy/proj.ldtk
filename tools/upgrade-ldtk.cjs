@@ -2,9 +2,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const {randomUUID,createHash} = require('node:crypto')
-const zip = require('../app/assets/project-zip.cjs')
-const resources = require('../app/assets/project-resources.cjs')
-const {roles,register} = require('../app/assets/project-atlases.cjs')
+const {ProjectZip:zip, ProjectResources:resources, ProjectAtlases:{roles,register}} = require('./rpg-api.cjs')
 
 function parse(data,name) {
   try { return JSON.parse(data.toString().replace(/^\uFEFF/,'')) }

@@ -5,7 +5,7 @@ require('./electron-output.cjs')
 const {app}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
 const {setTimeout:wait}=require('node:timers/promises')
-const zip=require('../../app/assets/project-zip.cjs')
+const zip=require('./rpg-haxe.cjs').ProjectZip
 const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ldtkDatabaseV2-'))
 const project=path.join(tmp,'Campaign117.ldtk')
 fs.copyFileSync(path.resolve(process.argv[2],'Arts/Maps/Campaign117.ldtk'),project)

@@ -3,8 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const zip = require('../../app/assets/project-zip.cjs')
-const {collect, openArchive, validateArchive} = require('../../app/assets/project-resources.cjs')
+const {ProjectZip:zip, ProjectResources:{collect, openArchive, validateArchive}} = require('./rpg-haxe.cjs')
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ldtk 打包-'))

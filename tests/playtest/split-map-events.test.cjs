@@ -4,11 +4,13 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
-const zip = require('../../app/assets/project-zip.cjs')
-const storage = require('../../app/assets/project-storage.cjs')
-const database = require('../../app/assets/split-database.cjs')
-const {session} = require('../../app/assets/split-map-events.cjs')
-const {generate} = require('../../app/assets/project-bake.cjs')
+const {
+  ProjectZip:zip,
+  ProjectStorage:storage,
+  SplitDatabase:database,
+  SplitMapEvents:{session},
+  ProjectBake:{generate}
+} = require('./rpg-haxe.cjs')
 
 const MAP = 'events/map-events'
 const table = 'game/'+MAP+'.json'

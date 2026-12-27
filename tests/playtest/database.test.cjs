@@ -4,8 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const {DatabaseModel,Events} = require('./rpg-haxe.cjs')
-const {missingGameData} = require('../../app/assets/project-resources.cjs')
+const {DatabaseModel, Events, ProjectResources:{missingGameData}} = require('./rpg-haxe.cjs')
 
 function fixture(t,data) {
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ldtk-db-'))

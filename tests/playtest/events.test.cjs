@@ -1,11 +1,13 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
-const {Events:events,EventLibrary}=require('./rpg-haxe.cjs')
-const storage=require('../../app/assets/project-storage.cjs')
-const zip=require('../../app/assets/project-zip.cjs')
-const entities=require('../../app/assets/project-entities.cjs')
-const {missingGameData}=require('../../app/assets/project-resources.cjs')
+const {
+  Events:events, EventLibrary,
+  ProjectStorage:storage,
+  ProjectZip:zip,
+  ProjectEntities:entities,
+  ProjectResources:{missingGameData}
+} = require('./rpg-haxe.cjs')
 const runtime=process.env.TUN_GAME || 'D:/workspace-unity/proj.tun/Game'
 const protocol=name=>JSON.parse(fs.readFileSync(path.join(runtime,'protocol',name+'.json')))
 function fixture(t){

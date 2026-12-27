@@ -4,8 +4,8 @@ import rpg.split.*;
 import rpg.storage.*;
 
 /**
-	Node entry point for the CLI tools and integration tests. All adapters use
-	this one module so that mounted projects and raw ZIP handles stay shared.
+	CLI tools and integration tests share this Node entry point so that mounted
+	projects and raw ZIP handles stay in the same module.
 **/
 class RpgApi {
 	// CommonJS consumers can destructure these callbacks and invoke them independently.

@@ -3,8 +3,7 @@ const assert = require('node:assert/strict')
 const {EventEmitter} = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
-const {PlaytestProcess} = require('../../app/assets/playtest-process.cjs')
-const {settings} = require('../../app/assets/playtest.cjs')
+const {PlaytestProcess:{PlaytestProcess}, Playtest:{settings}, ProjectStorage} = require('./rpg-haxe.cjs')
 
 test('process ownership, duplicate starts, missing exe, unexpected exit',async t => {
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'中文 path-'))
@@ -13,7 +12,7 @@ test('process ownership, duplicate starts, missing exe, unexpected exit',async t
   const project = path.join(dir,'test.ldtk')
   const req = {project,iid:'a',level:'b'}
   fs.writeFileSync(exe,'')
-  require('../../app/assets/project-storage.cjs').importProject(project,project,JSON.stringify({iid:'a',levels:[{iid:'b',identifier:'b',layerInstances:[]}]}))
+  ProjectStorage.importProject(project,project,JSON.stringify({iid:'a',levels:[{iid:'b',identifier:'b',layerInstances:[]}]}))
   settings(dir,'a',project).set(exe,dir)
   const children = []
   const manager = new PlaytestProcess(dir,(program,[flag,file])=>{

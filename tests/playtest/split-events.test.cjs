@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const {blankPage,setTrigger,toPages,createValidator,validate,targets,callers} = require('../../app/assets/split-events.cjs')
+const {blankPage,setTrigger,toPages,createValidator,validate,targets,callers} = require('./rpg-haxe.cjs').SplitEvents
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')

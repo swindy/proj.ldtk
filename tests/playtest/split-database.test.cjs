@@ -4,10 +4,12 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const zip = require('../../app/assets/project-zip.cjs')
-const storage = require('../../app/assets/project-storage.cjs')
-const split = require('../../app/assets/split-database.cjs')
-const campaign = require('../../app/assets/split-campaign.cjs')
+const {
+  ProjectZip:zip,
+  ProjectStorage:storage,
+  SplitDatabase:split,
+  SplitCampaign:campaign
+} = require('./rpg-haxe.cjs')
 
 const actors = 'actors/actors', loads = 'actors/loadouts', start = 'system/new-game'
 const events = 'events/map-events'

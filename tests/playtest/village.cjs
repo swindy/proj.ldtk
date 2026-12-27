@@ -26,7 +26,7 @@ fs.mkdirSync(resources)
 for(const name of ['assets','extraFiles','node_modules']) fs.symlinkSync(path.join(repo,name),path.join(resources,name),'junction')
 app.getAppPath=()=>resources
 process.argv=[process.execPath,project]
-const {settings} = require('../../app/assets/playtest.cjs')
+const {settings} = require('./rpg-haxe.cjs').Playtest
 settings(path.join(resources,'settings'),data.iid,project).set(
   path.join(runtime,'Game/src-tauri/target/release/tun-game.exe'),tmp)
 app.on('browser-window-created',(_,win)=>{

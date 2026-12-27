@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const {render} = require('../../app/assets/split-form.cjs')
+const {render} = require('./rpg-haxe.cjs').SplitForm
 const shops = 'inventory/shops', troops = 'battle/troops', common = 'events/common-events'
 
 // Run the same form and callbacks as the split database on a small in-memory

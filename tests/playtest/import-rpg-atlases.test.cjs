@@ -5,7 +5,7 @@ const path = require('node:path')
 const os = require('node:os')
 const {crc32,deflateSync} = require('node:zlib')
 const {importAtlases} = require('../../tools/import-rpg-atlases.cjs')
-const zip = require('../../app/assets/project-zip.cjs')
+const {ProjectZip:zip, ProjectStorage:storage} = require('./rpg-haxe.cjs')
 
 function png(w,h,shade) {
   const be = n=>{const buf=Buffer.alloc(4);buf.writeUInt32BE(n);return buf}
@@ -26,7 +26,6 @@ test('explicit import backs up ZIP, preserves level data and refuses replacement
   const [file,walk,face,backup]=['地图.ldtk','walk.png','face.png','previous.bak'].map(x=>path.join(dir,x))
   const level={iid:'room',uid:33,identifier:'Room',externalRelPath:null,layerInstances:[]}
   const json=JSON.stringify({nextUid:8,defs:{tilesets:[]},levels:[level]})
-  const storage = require('../../app/assets/project-storage.cjs')
   storage.importProject(file,file,json)
   const original = fs.readFileSync(file)
   fs.writeFileSync(walk,png(1536,240,125))

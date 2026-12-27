@@ -1,7 +1,7 @@
 'use strict'
 // Called by database-v2.cjs on its private copy, after closing the event library.
 const assert = require('node:assert/strict')
-const zip = require('../../app/assets/project-zip.cjs')
+const zip = require('./rpg-haxe.cjs').ProjectZip
 
 module.exports = async function testCatalog({win,js,project,el,until,click,input,table,row,action,cancel,layout,value,field,choose}) {
   const root = '#rpgDatabase'

@@ -1,8 +1,7 @@
 const fs=require('node:fs')
 const path=require('node:path')
 const assert=require('node:assert/strict')
-const zip=require('../../app/assets/project-zip.cjs')
-const {missingGameData}=require('../../app/assets/project-resources.cjs')
+const {ProjectZip:zip, ProjectResources:{missingGameData}} = require('./rpg-haxe.cjs')
 
 // Repackage just one level, with non-canonical image paths. The source is never modified.
 module.exports=function fixture(runtime,project,missing=false) {

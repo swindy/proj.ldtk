@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const entities = require('../../app/assets/project-entities.cjs')
+const entities = require('./rpg-haxe.cjs').ProjectEntities
 
 function reader(data, reads) {
   return {

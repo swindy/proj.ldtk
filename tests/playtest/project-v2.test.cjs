@@ -3,10 +3,12 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const zip = require('../../app/assets/project-zip.cjs')
-const storage = require('../../app/assets/project-storage.cjs')
-const {generate} = require('../../app/assets/project-bake.cjs')
-const {validateArchive} = require('../../app/assets/project-resources.cjs')
+const {
+  ProjectZip:zip,
+  ProjectStorage:storage,
+  ProjectBake:{generate},
+  ProjectResources:{validateArchive}
+} = require('./rpg-haxe.cjs')
 
 const manifest = {format:'ldtk-zip',version:2,project:'project.ldtk',game:'game/runtime.json'}
 const runtime = {version:1,modules:['core'],tables:['events/map-events','system/settings'],startLevelIid:'town'}

@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const {settings} = require('../../app/assets/playtest.cjs')
+const {settings} = require('./rpg-haxe.cjs').Playtest
 
 test('local profiles survive reopening and isolate copied projects', t => {
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), '试玩 test-'))

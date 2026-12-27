@@ -5,8 +5,12 @@ import js.node.Path;
 
 class EventUi {
 	public static function assetsDir():String {
-		// Both Electron entrypoints and the compiled Node API live next to the assets.
+		#if rpg_tools
+		// Resolve from the compiled module so CLI callers can use any working directory.
+		return Path.resolve(js.Node.__dirname, "../app/assets");
+		#else
 		return js.Node.__dirname;
+		#end
 	}
 
 	public static function asset(name:String):Dynamic {

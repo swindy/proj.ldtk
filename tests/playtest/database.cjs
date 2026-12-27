@@ -28,7 +28,7 @@ for(const name of ['assets','extraFiles','node_modules'])
 app.getAppPath=()=>resources
 process.argv=[process.execPath,project]
 if(play){
-  const {settings}=require('../../app/assets/playtest.cjs')
+  const {settings}=require('./rpg-haxe.cjs').Playtest
   settings(path.join(resources,'settings'),data.iid,project).set(
     path.join(runtime,'Game/src-tauri/target/release/tun-game.exe'),tmp)
 }

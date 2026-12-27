@@ -5,10 +5,12 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const {execFileSync} = require('node:child_process')
-const storage = require('../../app/assets/project-storage.cjs')
-const split = require('../../app/assets/split-database.cjs')
-const {runtimeTables} = require('../../app/assets/split-tables.cjs')
-const {beforePlay} = require('../../app/assets/split-validate.cjs')
+const {
+  ProjectStorage:storage,
+  SplitDatabase:split,
+  SplitTables:{runtimeTables},
+  SplitValidate:{beforePlay}
+} = require('./rpg-haxe.cjs')
 const game = process.env.TUN_GAME || 'D:/workspace-unity/proj.tun/Game'
 const sample = path.resolve(game,'../Arts/Maps/Campaign117.ldtk')
 const available = fs.existsSync(sample) && fs.existsSync(path.join(game,'src/game/TableDatabase.hx'))

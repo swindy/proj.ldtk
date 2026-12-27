@@ -2,14 +2,14 @@ const test=require('node:test')
 const fs=require('node:fs')
 const path=require('node:path')
 const assert=require('node:assert/strict')
-const {install}=require('../../app/assets/playtest-cli.cjs')
+const {PlaytestCli:{install}, ProjectStorage} = require('./rpg-haxe.cjs')
 for(const cancel of [true,false]) test(cancel?'cancelled save':'editor timeout',async t=>{
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'cli-'))
   const cleanup = root=>t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
   cleanup(dir)
   const project=path.join(dir,'map.ldtk')
   const request=path.join(dir,'request.json')
-  require('../../app/assets/project-storage.cjs').importProject(project,project,JSON.stringify({iid:'a',defs:{tilesets:[]},levels:[{iid:'b',identifier:'b',layerInstances:[]}]}))
+  ProjectStorage.importProject(project,project,JSON.stringify({iid:'a',defs:{tilesets:[]},levels:[{iid:'b',identifier:'b',layerInstances:[]}]}))
   fs.writeFileSync(request,JSON.stringify({version:1,session:'s',project,level:'b'}))
   const code=await new Promise(exit=>{
     const ipc={on(){},handle(_,cb){if(cancel)cb(null,{status:'cancelled'})}}

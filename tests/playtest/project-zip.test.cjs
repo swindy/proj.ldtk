@@ -5,9 +5,8 @@ const os = require('node:os')
 const path = require('node:path')
 const zlib = require('node:zlib')
 const {randomBytes} = require('node:crypto')
-const zip = require('../../app/assets/project-zip.cjs')
+const {ProjectZip:zip, ProjectResources:{missingGameData}} = require('./rpg-haxe.cjs')
 
-const {missingGameData} = require('../../app/assets/project-resources.cjs')
 const manifest = {format:'ldtk-zip', version:1, project:'project.ldtk'}
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '工程 zip-'))

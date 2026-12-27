@@ -4,8 +4,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
-const character = require('../../app/assets/split-character.cjs')
-const split = require('../../app/assets/split-database.cjs')
+const {SplitCharacter:character, SplitDatabase:split} = require('./rpg-haxe.cjs')
 
 const ACTORS = 'actors/actors', LOADS = 'actors/loadouts', ASSIGN = 'skills/assignments'
 const ITEMS = 'inventory/items', WEAPONS = 'inventory/weapons', ARMORS = 'inventory/armors'

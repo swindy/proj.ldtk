@@ -23,8 +23,8 @@ fs.mkdirSync(resources)
 for(const name of ['assets','extraFiles','node_modules'])fs.symlinkSync(path.resolve('app',name),path.join(resources,name),'junction')
 app.getAppPath=()=>resources
 process.argv=[process.execPath,project]
-const data=JSON.parse(require(path.resolve('app/assets/project-storage.cjs')).readMain(project))
-const {settings}=require(path.resolve('app/assets/playtest.cjs'))
+const {ProjectStorage, Playtest:{settings}} = require('./rpg-haxe.cjs')
+const data=JSON.parse(ProjectStorage.readMain(project))
 settings(path.join(resources,'settings'),data.iid,project).set(path.join(repo,'Game/src-tauri/target/release/tun-game.exe'),tmp)
 const {PlaytestProcess}=require(path.resolve('app/assets/main.js'))
 let result,manager

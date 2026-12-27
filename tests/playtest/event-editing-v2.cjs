@@ -3,7 +3,7 @@
 const fs = require('node:fs')
 const assert = require('node:assert/strict')
 const {setTimeout:wait} = require('node:timers/promises')
-const zip = require('../../app/assets/project-zip.cjs')
+const zip = require('./rpg-haxe.cjs').ProjectZip
 
 module.exports = async function testEvents({win,view,js,project,el,until,click,input,table,row,action,cancel}) {
   const dialog = '#mapEventDialog[open]', lib = '#rpgEvents[open]', popup = 'dialog.map-commands-editor[open]'

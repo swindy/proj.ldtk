@@ -1,8 +1,10 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
-const {MapEvents:{session,previews},Events:api,hasDraft}=require('./rpg-haxe.cjs')
-const {missingGameData}=require('../../app/assets/project-resources.cjs')
+const {
+  MapEvents:{session,previews}, Events:api, hasDraft,
+  ProjectResources:{missingGameData}
+} = require('./rpg-haxe.cjs')
 
 function setup(t,rows=[]){
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'map-events-'))

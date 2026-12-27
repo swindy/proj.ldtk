@@ -3,11 +3,11 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const storage = require('../../app/assets/project-storage.cjs')
-const zip = require('../../app/assets/project-zip.cjs')
+const {
+  ProjectStorage:storage, ProjectZip:zip, ProjectResources:{missingGameData},
+  DatabaseModel, Events, MapEvents
+} = require('./rpg-haxe.cjs')
 const {upgrade} = require('../../tools/upgrade-ldtk.cjs')
-const {missingGameData} = require('../../app/assets/project-resources.cjs')
-const {DatabaseModel, Events, MapEvents} = require('./rpg-haxe.cjs')
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'LDtk 存档-'))

@@ -2,8 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const commands = require('../../app/assets/split-commands.cjs')
-const events = require('../../app/assets/split-events.cjs')
+const {SplitCommands:commands, SplitEvents:events} = require('./rpg-haxe.cjs')
 const spec = require('../../app/assets/events-v1.json')
 
 const data = {

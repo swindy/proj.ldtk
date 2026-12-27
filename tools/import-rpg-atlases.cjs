@@ -1,9 +1,7 @@
 // Explicit, one-time import. Nothing in the editor or game knows the source paths.
 const fs = require('node:fs')
 const path = require('node:path')
-const zip = require('../app/assets/project-zip.cjs')
-const resources = require('../app/assets/project-resources.cjs')
-const {roles,register} = require('../app/assets/project-atlases.cjs')
+const {ProjectZip:zip, ProjectResources:resources, ProjectAtlases:{roles,register}} = require('./rpg-api.cjs')
 
 function importAtlases(file, actors, portraits, backup) {
   const original = fs.readFileSync(file)

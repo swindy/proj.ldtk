@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const {views,rows,name} = require('../../app/assets/split-content.cjs')
+const {views,rows,name} = require('./rpg-haxe.cjs').SplitContent
 
 const attack = 'resources/attack-animations', defeat = 'resources/defeat-poses'
 function fixture() {

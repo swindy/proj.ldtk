@@ -102,7 +102,7 @@ LDtk 地图运行时按可见且有图块的图层读取地形图集。普通试
 
 ## 验证
 
-工程存储、试玩和分表编辑的源码分别在 `src/rpg-editor/rpg/storage`、`playtest` 和 `split`。主进程与渲染器直接编译所需的 Haxe 类。独立工具通过 `RpgApi.hx` 生成的 `app/assets/rpg-api.js` 共用同一个工程会话。原来的 `.cjs` 路径仅转发模块导出，保留现有工具的调用方式。
+工程存储、试玩和分表编辑的源码分别在 `src/rpg-editor/rpg/` 下的 `storage`、`playtest` 和 `split` 目录。主进程与渲染器直接编译所需的 Haxe 类。独立工具和测试统一使用 `RpgApi.hx` 生成的 `tools/rpg-api.cjs`，该文件不随编辑器打包。原先引用 `app/assets/project-zip.cjs` 的外部脚本可改为从新接口读取 `ProjectZip`，其他模块的导出名见 `RpgApi.hx`。
 
 在编辑器仓库根目录执行以下命令。最后一条使用本机工程和游戏程序路径，仅在临时目录中执行保存和试玩。
 
