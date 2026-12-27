@@ -103,7 +103,7 @@
   background-size: contain;
   image-rendering: pixelated;
 }
-#rpgDatabase .db-nav button:is([data-db-tab=items], [data-db-tab=enemies], [data-db-tab=entities], [data-db-tab=system]) {
+#rpgDatabase:not(.db-split) .db-nav button:is([data-db-tab=items], [data-db-tab=enemies], [data-db-tab=entities], [data-db-tab=system]) {
   border-top: 1px solid #39404e;
   margin-top: 5px;
   height: 37px;
@@ -139,7 +139,7 @@
   color: var(--db-label);
   opacity: .72;
 }
-#rpgDatabase .db-records input.db-search, #rpgDatabase .db-detail :is(input:not([type=checkbox]), select, textarea) {
+#rpgDatabase .db-filter input, #rpgDatabase .db-records input.db-search, #rpgDatabase .db-detail :is(input:not([type=checkbox]), select, textarea) {
   width: 100%;
   padding: 3px 6px;
   background-color: var(--db-dark);
@@ -281,4 +281,75 @@
 @media (max-height: 745px) {
   #rpgDatabase .db-nav button.db-tab { height: 27px }
   #rpgDatabase .db-nav button.db-tab[data-db-tab] { margin-top: 0; padding-top: 0 }
+}
+
+/* The V2 navigation holds all registered tables, grouped by game module. */
+body:has(#rpgDatabase) > #mouseCoords { visibility: hidden }
+#rpgDatabase.db-split { --db-nav: 162px }
+#rpgDatabase.db-split .db-nav {
+  padding: 0;
+  scroll-padding-block: 48px 68px;
+}
+#rpgDatabase .db-filter, #rpgDatabase .db-project-tabs {
+  position: sticky;
+  z-index: 1;
+  background: var(--db-dark);
+}
+#rpgDatabase .db-filter { top: 0; padding: 10px; border-bottom: 1px solid #39404e }
+#rpgDatabase .db-project-tabs { bottom: 0; border-top: 1px solid var(--db-light) }
+#rpgDatabase .db-nav [hidden] { display: none !important }
+#rpgDatabase .db-nav h3 {
+  color: #92a1ba;
+  font: 12px/1.4 "Microsoft YaHei UI", sans-serif;
+  margin: 12px 10px 3px;
+  border-bottom: 1px solid #39404e;
+  padding-bottom: 5px;
+}
+#rpgDatabase.db-split .db-nav .db-tab {
+  gap: 8px;
+  padding-inline: 10px 2px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#rpgDatabase.db-split .db-detail { align-items: start; overflow-wrap: anywhere }
+#rpgDatabase .db-detail input[readonly] { color: #a1b0ca; border-color: #39404e }
+#rpgDatabase .db-fold { min-width: 0 }
+#rpgDatabase .db-fold summary { cursor: pointer; color: var(--db-label); padding: 4px 0 }
+#rpgDatabase .db-fold summary:hover, #rpgDatabase .db-fold[open] > summary { color: var(--db-accent) }
+#rpgDatabase .db-fold summary .db-count { float: right; padding: 2px 4px }
+#rpgDatabase .db-fold-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--db-light);
+}
+#rpgDatabase .db-fold .db-reference { align-items: end }
+#rpgDatabase .db-fold .db-reference .db-field { grid-template-columns: 22px minmax(0,1fr); align-items: center }
+#rpgDatabase .db-fold .db-reference button { padding-inline: 0 }
+#rpgDatabase .db-image:disabled { opacity: 1; cursor: default }
+#rpgDatabase.db-split .db-pair > .db-field:only-child { grid-column: 1/-1 }
+#rpgDatabase .db-actions [data-db-action=confirm-delete] { flex: 2 }
+#rpgDatabase .db-shared { color: var(--db-accent); font-size: 12px }
+#rpgDatabase .db-section-fields { display: grid; gap: 7px }
+#rpgDatabase .db-combat-stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px }
+#rpgDatabase .db-skill-names { color: var(--db-label); line-height: 1.6 }
+#rpgDatabase .db-troop { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px }
+#rpgDatabase .db-detail .db-troop button.db-member {
+  min-width: 0;
+  height: auto;
+  padding: 6px 1px;
+  background: var(--db-dark);
+  box-shadow: none;
+  color: var(--db-label);
+  font-size: 12px;
+}
+#rpgDatabase .db-member > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#rpgDatabase .db-member .db-member-sprite { display: grid; place-items: center; height: 36px }
+#rpgDatabase .db-troop button.db-member:enabled:hover { color: var(--db-accent); outline: 1px solid currentColor }
+#rpgDatabase .db-notice [data-db-action^=goto-] { margin: 0 6px 6px 0 }
+@media (max-width: 1130px) {
+  #rpgDatabase.db-split { --db-nav: 144px }
+  #rpgDatabase.db-split .db-nav .db-tab { gap: 5px; font-size: 12px; padding-left: 6px }
 }

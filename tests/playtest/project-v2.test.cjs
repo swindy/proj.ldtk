@@ -135,3 +135,67 @@ test('v2 publishes individual tables atomically and rejects a stale second windo
     second.close()
   }
 })
+
+test('v2 validates the whole draft before staging changes and packs it only once',t=>{
+  const {file,entries} = fixture(t)
+  zip.pack(file,entries,manifest)
+  const session = storage.create(file)
+  const event = {table:'events/map-events',originalText:entries.get(events),
+    newText:JSON.stringify({version:1,rows:[{entityIid:'npc',name:'旅人'}]})}
+  const title = {table:'system/settings',originalText:entries.get(settings),
+    newText:JSON.stringify({version:1,data:{title:'山村'}})}
+  const save = edits => storage.saveTables(session.workPath,edits)
+  const pack = t.mock.method(zip,'pack')
+  try {
+    const mounted = name => fs.readFileSync(path.join(path.dirname(session.workPath),name),'utf8')
+    save([])
+    save([{...event,newText:event.originalText}])
+    assert.throws(()=>save([event,event]),/重复/)
+    assert.throws(()=>save([event,{...title,table:'system/missing'}]),/未登记/)
+    assert.throws(()=>save([event,{...title,newText:'{}'}]),/格式错误/)
+    assert.throws(()=>save([event,{...title,originalText:'stale'}]),/已更新/)
+    assert.equal(pack.mock.callCount(),0)
+    assert.equal(mounted(events),event.originalText)
+    assert.equal(mounted(settings),title.originalText)
+    save([event,title])
+    assert.equal(pack.mock.callCount(),1)
+    assert.equal(mounted(events),event.newText)
+    assert.equal(mounted(settings),title.newText)
+    const reader = zip.open(file)
+    try {
+      assert.equal(reader.read(events).toString(),event.newText)
+      assert.equal(reader.read(settings).toString(),title.newText)
+      assert.equal(reader.read(manifest.game).toString(),entries.get(manifest.game))
+      assert.equal(reader.read('levels/field.ldtkl').toString(),entries.get('levels/field.ldtkl'))
+    } finally {reader.close()}
+  } finally {session.close()}
+  assert.throws(()=>save([event,title]),/已关闭/)
+})
+
+test('v2 restores all mounted tables after a failed archive replacement and permits retry',t=>{
+  const {file,entries} = fixture(t)
+  zip.pack(file,entries,manifest)
+  const bytes = fs.readFileSync(file)
+  const session = storage.create(file)
+  const edits = [events,settings].map((name,i)=>({
+    table:runtime.tables[i],originalText:entries.get(name),newText:entries.get(name)+'\n'
+  }))
+  try {
+    const rename = fs.renameSync
+    const failure = t.mock.method(fs,'renameSync',(source,dest)=>{
+      if (dest===file) throw Error('cannot replace archive')
+      return rename(source,dest)
+    })
+    assert.throws(()=>storage.saveTables(session.workPath,edits),/cannot replace archive/)
+    failure.mock.restore()
+    assert.deepEqual(fs.readFileSync(file),bytes)
+    for (const name of [events,settings])
+      assert.equal(fs.readFileSync(path.join(path.dirname(session.workPath),name),'utf8'),entries.get(name))
+    storage.saveTables(session.workPath,edits)
+    const reader = zip.open(file)
+    try {
+      for (const edit of edits)
+        assert.equal(reader.read('game/'+edit.table+'.json').toString(),edit.newText)
+    } finally {reader.close()}
+  } finally {session.close()}
+})

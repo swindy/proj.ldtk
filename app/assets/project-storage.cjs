@@ -124,6 +124,7 @@ function create(file) {
   }
   const workPath = path.join(root, project)
   const pending = new Map()
+  let mapSave = null
   function close() {
     if (!sessions.delete(workPath)) return
     archive?.zip.close()
@@ -271,6 +272,7 @@ function create(file) {
       counts.copied = copied
       counts.written = written
       for (const edit of pending.values()) edit.packed = true
+      if (mapSave) mapSave.packed = true
     } catch (error) {
       if (staged) {
         if (archive) fs.writeFileSync(workPath,archive.main)
@@ -298,26 +300,77 @@ function create(file) {
       }
     }
   }
-  function saveTable(table, originalText, newText) {
+  function stageTables(edits) {
     if (!current || archive?.zip.manifest.version !== 2) throw Error('请先打开分类数据库工程')
-    const runtime = JSON.parse(archive.zip.read(archive.zip.manifest.game))
-    if (!runtime.tables.includes(table)) throw Error('未登记的数据表 · ' + table)
-    const target = path.join(root, 'game', table + '.json')
-    if (fs.readFileSync(target, 'utf8') !== originalText)
-      throw Error('数据表已更新，请重新打开后再编辑')
-    const data = JSON.parse(newText)
-    if (data?.version !== 1 || !(Array.isArray(data.rows) || data.data && typeof data.data === 'object'))
-      throw Error('数据表格式错误 · ' + table)
-    // The mounted copy is private. Only the atomic archive save publishes it.
+    if (mapSave) throw Error('正在保存地图事件')
+    if (!Array.isArray(edits)) throw Error('数据表修改列表无效')
+    const game = archive.zip.manifest.game
+    const source = archive.zip.read(game).toString('utf8')
+    if (fs.readFileSync(path.join(root,game),'utf8') !== source)
+      throw Error('数据表目录已更新，请重新打开工程')
+    const runtime = JSON.parse(source.replace(/^\uFEFF/,''))
+    const targets = new Map()
+    // A draft can span many tables. Check the entire batch before touching
+    // the mounted files, including edits made through other editor tools.
+    for (const {table, originalText, newText} of edits) {
+      if (!runtime.tables.includes(table)) throw Error('未登记的数据表 · ' + table)
+      if (targets.has(table)) throw Error('重复的数据表 · ' + table)
+      const target = path.join(root, 'game', table + '.json')
+      if (fs.readFileSync(target, 'utf8') !== originalText)
+        throw Error('数据表已更新，请重新打开后再编辑 · ' + table)
+      const data = typeof newText === 'string' && JSON.parse(newText.replace(/^\uFEFF/,''))
+      if (data?.version !== 1 || !(Array.isArray(data.rows) || data.data && typeof data.data === 'object'))
+        throw Error('数据表格式错误 · ' + table)
+      targets.set(table,{target,originalText,newText})
+    }
+    // Only one atomic archive replacement publishes the changes. Restore
+    // even a partially written file if staging or repacking fails.
+    const staged = []
     try {
-      fs.writeFileSync(target, newText)
-      save(current)
+      for (const edit of targets.values()) if (edit.originalText !== edit.newText) {
+        staged.push(edit)
+        fs.writeFileSync(edit.target, edit.newText)
+      }
+      return staged
     } catch (error) {
-      fs.writeFileSync(target, originalText)
+      restoreTables(staged)
       throw error
     }
   }
-  const session = {workPath, close, importFile, save, publish, pending, saveTable,
+  function restoreTables(staged) {
+    if (sessions.has(workPath)) for (const edit of staged) fs.writeFileSync(edit.target, edit.originalText)
+  }
+  function saveTables(edits) {
+    const staged = stageTables(edits)
+    try { if (staged.length) save(current) }
+    catch (error) { restoreTables(staged); throw error }
+  }
+
+  // ProjectSaver gathers the mounted tables *and* computes their render-index
+  // hashes. Stage first, then let it package the entity and row in one ZIP.
+  async function saveMapEvent(edit, action, persist) {
+    const staged = stageTables([edit])
+    const change = mapSave = {packed:false}
+    try {
+      const ok = await persist(() => change.packed)
+      if (!change.packed) {
+        if (!ok || action !== 'update') throw Error('地图实体未保存，请重试')
+        // No map edit was pending, so the renderer skipped ProjectSaver.
+        if (staged.length) save(current)
+      }
+    } catch (error) {
+      if (!change.packed) {
+        restoreTables(staged)
+        throw error
+      }
+      // An optional post-save export failed after the ZIP was committed.
+      // Never undo only the mounted half of a published pair.
+    } finally {
+      mapSave = null
+    }
+  }
+  const session = {workPath, close, importFile, save, publish, pending, saveTables, saveMapEvent,
+    saveTable:(table,originalText,newText)=>saveTables([{table,originalText,newText}]),
     isSplit:()=>archive?.zip.manifest.version === 2,
     hasAtlas,materializeAtlas,releaseAtlas,atlasStats:()=>({...atlasCounts,resident:atlasFiles.size}),
     readLevel,levelPath,levelHeader,entityRows,stats:()=>({...counts})}
@@ -356,10 +409,20 @@ function isSplit(workPath) {
   return !!workPath && sessions.get(path.resolve(workPath))?.isSplit() === true
 }
 
-function saveTable(workPath, table, originalText, newText) {
+function saveTables(workPath, edits) {
   const session = sessions.get(path.resolve(workPath))
   if (!session) throw Error('工程已关闭，请重新打开')
-  session.saveTable(table, originalText, newText)
+  session.saveTables(edits)
 }
 
-module.exports = {readMain, readLevel, entityRows, materializeAtlas, create, importProject, exportJson, stageEvents, cancelEvents, publish, isSplit, saveTable}
+function saveTable(workPath, table, originalText, newText) {
+  saveTables(workPath,[{table,originalText,newText}])
+}
+
+function saveMapEvent(workPath, edit, action, persist) {
+  const session = sessions.get(path.resolve(workPath))
+  if (!session) throw Error('工程已关闭，请重新打开')
+  return session.saveMapEvent(edit,action,persist)
+}
+
+module.exports = {readMain, readLevel, entityRows, materializeAtlas, create, importProject, exportJson, stageEvents, cancelEvents, publish, isSplit, saveTable, saveTables, saveMapEvent}

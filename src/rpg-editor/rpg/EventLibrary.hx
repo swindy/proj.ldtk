@@ -78,11 +78,34 @@ class EventLibrary {
 
 	public static function open(doc:js.html.Document,p:String,atlas:String->Null<String>,?onSaved:Void->Void,index=0) {
 		if( Events.isSplit(p) ) {
-			Events.openTable(doc,p,"events/common-events");
+			var db:Dynamic = EventUi.asset("split-database.cjs").create(p);
+			var dialog = node(doc.body,"dialog");
+			dialog.id = "rpgEvents";
+			EventUi.attach(dialog);
+			EventUi.isolate(dialog);
+			EventUi.styles(doc,"split-events");
+			try EventUi.asset("split-events.cjs").library(dialog,db,
+				(row:Dynamic,save:Dynamic->Void)->editSplit(doc,db,true,row,atlas,false,save),onSaved,index)
+			catch( e:Dynamic ) {
+				dialog.remove();
+				throw e;
+			}
 			return;
 		}
 		var lib = new EventLibrary(p);
 		lib.show(doc,atlas,onSaved,index);
+	}
+
+	/** The parent owns its draft. A dialog only publishes on Apply or OK. */
+	public static function editSplit(doc:js.html.Document,db:Dynamic,common:Bool,row:Dynamic,atlas:String->Null<String>,
+			database:Bool,accept:Dynamic->Void) {
+		MapEventDialog.open(doc,{
+			library:true, existing:true, split:db, common:common, event:row, atlas:atlas, database:database,
+			save:(next:Dynamic)->{
+				accept(next);
+				return Promise.resolve(true);
+			}
+		});
 	}
 
 	function show(doc:js.html.Document,atlas:String->Null<String>,onSaved:Null<Void->Void>,index:Int) {

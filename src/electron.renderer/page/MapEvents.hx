@@ -41,6 +41,18 @@ class MapEvents {
 	static inline function gridX(e:EntityInstance) return e.getCx(e._li.def)+Std.int(e._li.pxTotalOffsetX/SIZE);
 	static inline function gridY(e:EntityInstance) return e.getCy(e._li.def)+Std.int(e._li.pxTotalOffsetY/SIZE);
 
+	// Extra trigger cells use layer grid coordinates just like the primary cell.
+	static function extraCell(e:EntityInstance,cx:Int,cy:Int):Bool {
+		var x = cx - Std.int(e._li.pxTotalOffsetX/SIZE);
+		var y = cy - Std.int(e._li.pxTotalOffsetY/SIZE);
+		for( f in e.fieldInstances ) if( f.def?.identifier=="extraCells" && f.def.type==F_Point )
+			for( i in 0...f.getArrayLength() ) {
+				var point = f.getPointGrid(i);
+				if( point!=null && point.cx==x && point.cy==y ) return true;
+			}
+		return false;
+	}
+
 	/** The event library and map picker both need unsaved edits and cross-level targets. */
 	public static function entities(project:data.Project):Array<Dynamic> {
 		var rows:Array<Dynamic> = [];
@@ -72,22 +84,26 @@ class MapEvents {
 
 	public function update(active:Bool) {
 		active = active && editor.curLevel!=null;
-		if( !active ) dirty = true;
 		marks.visible = active;
 		hover.visible = false;
-		if( !active ) return;
+		// The database can edit the event table without a map-level change notification.
+		if( !active || ui.Modal.hasAnyOpen() ) {
+			dirty = true;
+			return;
+		}
 		if( dirty ) {
 			dirty = false;
 			marks.clear();
 			marks.removeChildren();
 			var atlas = editor.project.defs.getRpgTileset("Actors");
 			var images:Dynamic = null;
-			if( atlas!=null && !rpg.Events.isSplit(editor.project.workPath) ) {
+			var split = rpg.Events.isSplit(editor.project.workPath);
+			if( atlas!=null ) {
 				try images = rpg.MapEvents.previews(editor.project.workPath)
 				catch(_) {} // An unreadable sidecar is reported on edit. Keep placement markers visible.
 			}
 			for(li in editor.curLevel.layerInstances)
-				for(e in li.entityInstances) if( editable(e) ) {
+				for(e in li.entityInstances) if( split ? e.def.identifier=="MapEvent" : editable(e) ) {
 					var x = gridX(e)*SIZE, y = gridY(e)*SIZE;
 					var frame:Dynamic = images==null ? null : Reflect.field(images,e.iid);
 					if( frame!=null && atlas.ensureAtlasLoaded() ) {
@@ -125,48 +141,39 @@ class MapEvents {
 		var level = editor.curLevel;
 		if( !NT.fileExists(project.filePath.full) || App.ME.isInAppDir(project.filePath.full,true) ) {
 			editor.saveForPlaytest(result -> switch result {
-				case Saved(_) if( editor.curLevel==level ): js.Browser.window.requestAnimationFrame(_ -> edit(m));
+				case Saved(_) if( editor.project==project && editor.curLevel==level ): js.Browser.window.requestAnimationFrame(_ -> edit(m));
 				case _:
 			});
 			return;
 		}
 		var cx = Std.int(m.levelX/SIZE), cy = Std.int(m.levelY/SIZE);
 		try {
-			if( rpg.Events.isSplit(project.workPath) ) {
-				var ids = [for(li in level.layerInstances) for(e in li.entityInstances)
-					if( e.def.identifier=="MapEvent" && gridX(e)==cx && gridY(e)==cy ) e.iid];
-				if( ids.length==0 ) throw "请先在 Events 实体层放置 MapEvent，再点选标记编辑事件页。";
-				opened = true;
-				var open = () -> rpg.Events.openTable(js.Browser.document,project.workPath,"events/map-events",ids,()->{
-					opened = false;
-					dirty = true;
-				});
-				if( editor.needSaving )
-					editor.saveForPlaytest(result -> switch result {
-						case Saved(_) if( editor.project==project && editor.curLevel==level ):
-							try open() catch(err:Dynamic) {
-								opened = false;
-								N.error(L.untranslated(StringTools.htmlEscape(Std.string(err))));
-							}
-						case _: opened = false;
-					});
-				else open();
-				return;
-			}
+			var split = rpg.Events.isSplit(project.workPath);
 			var target:EntityInstance = null;
-			for(li in level.layerInstances) for(e in li.entityInstances)
-				if( editable(e) && gridX(e)==cx && gridY(e)==cy && (target==null || e.def.identifier=="MapEvent") )
+			var ids:Array<String> = [];
+			var extra:Array<String> = [];
+			for(li in level.layerInstances) for(e in li.entityInstances) {
+				if( split ) {
+					if( e.def.identifier!="MapEvent" ) continue;
+					if( gridX(e)==cx && gridY(e)==cy ) ids.push(e.iid);
+					else if( extraCell(e,cx,cy) ) extra.push(e.iid);
+				}
+				else if( editable(e) && gridX(e)==cx && gridY(e)==cy && (target==null || e.def.identifier=="MapEvent") )
 					target = e;
-			var rows = entities(project);
+			}
 			opened = true;
 			rpg.MapEvents.open(js.Browser.document,{
 				path:project.workPath,
-				level:level.identifier, levelIid:level.iid, x:cx, y:cy, rows:rows,
-				iid:target==null ? project.generateUniqueId_UUID() : target.iid,
+				level:level.identifier, levelIid:level.iid, x:cx, y:cy,
+				rows:split ? null : entities(project),
+				ids:ids.concat(extra), extra:extra, newIid:()->project.generateUniqueId_UUID(),
+				iid:split ? ids[0] : target==null ? project.generateUniqueId_UUID() : target.iid,
 				atlas:editor.rpgAtlasUrl,
-				persist:(iid:String,action:String)->{
+				persist:(iid:String,action:String,?published:Void->Bool)->{
 					if( project!=editor.project || level!=editor.curLevel ) throw "地图已切换，请重新打开事件";
-					return persist(iid,action,cx,cy);
+					if( split && (editor.isLocked() || project.isBackup()) )
+						throw "当前无法保存地图事件，请稍后再试";
+					return persist(iid,action,cx,cy,published);
 				},
 				onClose:()->{ opened = false; dirty = true; }
 			});
@@ -178,11 +185,16 @@ class MapEvents {
 	}
 
 	// The sidecar is already validated and staged. Undo in-memory additions if LDtk cannot save.
-	function persist(iid:String,action:String,cx:Int,cy:Int):Promise<Bool> {
+	function persist(iid:String,action:String,cx:Int,cy:Int,?published:Void->Bool):Promise<Bool> {
 		return new Promise((resolve,reject)->{
 			var p = editor.project, level = editor.curLevel;
 			var undo:Array<Void->Void> = [];
 			function fail(error:Dynamic) {
+				if( published!=null && published() ) {
+					// A post-save export failed, but the map and table are already on disk.
+					resolve(true);
+					return;
+				}
 				while( undo.length>0 ) undo.pop()();
 				reject(error);
 			}
@@ -204,6 +216,8 @@ class MapEvents {
 						throw "Events 必须是 16 像素网格的实体层";
 					var li = level.getLayerInstance(ld);
 					if( li.pxTotalOffsetX%SIZE!=0 || li.pxTotalOffsetY%SIZE!=0 ) throw "Events 图层偏移须为 16 的倍数";
+					if( !li.isValid(cx-Std.int(li.pxTotalOffsetX/SIZE),cy-Std.int(li.pxTotalOffsetY/SIZE)) )
+						throw "所选位置超出 Events 图层范围";
 					var ed = p.defs.getEntityDef(null,"MapEvent");
 					if( ed==null ) {
 						ed = p.defs.createEntityDef();
@@ -237,8 +251,16 @@ class MapEvents {
 				}
 				editor.saveForPlaytest(result -> switch result {
 					case Saved(_):
-						// ProjectSaver leaves its queue only on disposal at the end of this frame.
-						js.Browser.window.requestAnimationFrame(_ -> resolve(true));
+						// ProjectSaver leaves the queue on disposal. Its completion bar can
+						// still lock the editor for a few frames after that. Keep Apply busy
+						// until the next edit can actually be saved.
+						function ready(_:Float) {
+							if( !editor.destroyed && editor.project==p && (ui.ProjectSaver.hasAny() || ui.modal.MetaProgress.exists()) )
+								js.Browser.window.requestAnimationFrame(ready);
+							else
+								resolve(true);
+						}
+						js.Browser.window.requestAnimationFrame(ready);
 					case _: fail("工程未能保存，请重试");
 				});
 			}

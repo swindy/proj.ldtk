@@ -1,0 +1,105 @@
+/* Keep the LDtk page palette for both V2 entry points. */
+#mapEventDialog.v2-common[open] { grid-template-rows: auto auto minmax(260px,1fr) auto }
+#mapEventDialog.v2-common .me-header { grid-template-columns: 3fr 4fr minmax(110px,1fr) }
+#mapEventDialog.v2-common .me-header select { height: 30px }
+#mapEventDialog.v2-common .me-body { border-top: 1px solid var(--bg-light) }
+.v2-event .me-left {
+  grid-template-rows: repeat(5,max-content);
+  grid-template-areas: "conditions conditions" "graphic move" "flags priority" "flags trigger" "extra extra";
+  grid-template-columns: 32% minmax(0,1fr);
+  align-content: start;
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+.v2-common .me-left, .v2-event .me-left.ev-marker, .ev-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ev-options { grid-area: extra }
+.ev-muted, .ev-help { color: var(--label,#c1cfeb); overflow-wrap: anywhere; font-size: 12px; user-select: text }
+.ev-add, .me-order { display: flex; align-items: center; gap: 6px }
+.me-order { white-space: nowrap; color: var(--label) }
+.v2-event .me-order input[type=number] { width: 78px }
+.v2-event .me-tabs :is(.me-order,.me-check) { margin-bottom: 4px }
+.v2-event .me-conditions { max-height: min(31vh,240px); overflow-y: auto }
+.v2-event .me-conditions > * { flex: none }
+.ev-test { min-width: 0; padding: 5px 7px; background: var(--bg-dark) }
+.ev-test > summary, .ev-help > summary { cursor: pointer; color: var(--label,#c1cfeb); line-height: 24px }
+.ev-test[open] > summary { margin-bottom: 6px }
+.ev-test > summary button { float: right; padding-inline: 5px; height: 22px }
+.ev-test > summary button:hover { background: #af362b }
+.ev-options .se-fields:empty { display: none }
+.ev-summary { min-width: 0; overflow-wrap: anywhere; grid-column: 1/-1 }
+.ev-summary > h3 { display: flex; align-items: center; gap: 10px }
+.ev-summary .ev-edit { margin-left: auto; flex: none; white-space: nowrap }
+.ev-summary p { margin: 4px 0; white-space: pre-wrap }
+.ev-summary .ev-page {
+  margin-top: 6px;
+  padding: 7px 10px;
+  background: var(--bg-dark,#1e2229);
+  border-left: 3px solid var(--bg-lighter,#737f9d);
+  color: var(--label,#c1cfeb);
+}
+.ev-summary .ev-line {
+  display: flex;
+  min-width: 0;
+  gap: 12px;
+  padding-left: 12px;
+  align-items: baseline;
+}
+.ev-summary .ev-line b { color: var(--label,#c1cfeb); flex: none; font-weight: normal }
+.ev-summary .ev-line span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+#rpgEvents.v2-library[open] {
+  display: grid;
+  grid-template: auto minmax(0,1fr) auto / minmax(190px,28%) minmax(0,1fr);
+  padding: 0;
+}
+#rpgEvents.v2-library :is(.me-bar,.me-footer) { grid-column: 1/-1; margin: 0 }
+#rpgEvents.v2-library .ev-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-right: 1px solid var(--bg-light);
+}
+.v2-library .ev-list, .v2-library .ev-main { overflow: auto; min-width: 0 }
+.v2-library .ev-list { background: var(--bg-dark); flex: 1; border: 1px solid #414857 }
+#rpgEvents.v2-library .ev-record {
+  display: block;
+  text-transform: none;
+  width: 100%;
+  height: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  background: transparent;
+  text-shadow: none;
+  box-shadow: none;
+  color: white;
+}
+#rpgEvents.v2-library .ev-record:hover { background: var(--bg-light) }
+#rpgEvents.v2-library .ev-record[aria-current] { background: var(--accent); color: black }
+#rpgEvents.v2-library .ev-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px;
+  padding: 14px;
+  border: 1px solid #414857;
+  background: #252a33;
+  color: white;
+}
+#rpgEvents.v2-library .ev-summary h3 {
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #414857;
+  color: var(--accent);
+}
+#rpgEvents.v2-library small { margin-left: 0 }
+#rpgEvents.v2-library .me-footer button { min-width: 70px }
+@media (max-width: 960px) {
+  .v2-event .me-toolbar button { padding-inline: 5px }
+  #rpgEvents.v2-library .me-footer { padding-inline: 8px; gap: 4px }
+}

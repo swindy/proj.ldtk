@@ -1,0 +1,36 @@
+/* Reuse the map event palette and toolbar; nested V2 parameters can be long. */
+dialog.map-commands-editor.split-commands {
+  width: min(560px, 94vw);
+  max-height: 92vh;
+  overflow: hidden;
+}
+.split-commands form {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  max-height: 92vh;
+}
+.split-commands .map-commands-field {
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 7px;
+}
+.split-commands .map-commands-field > span { text-align: left }
+.split-commands .map-commands-fields {
+  min-width: 0;
+  padding: 2px 16px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.split-commands .map-commands-hint { margin: 10px 0 0 }
+.split-commands .split-warning { margin: 0 0 12px; color: var(--accent) }
+.split-commands .map-commands-footer { margin: 0 }
+.map-commands-list button:is(.map-commands-insert, .map-commands-paste-here) {
+  margin-left: auto;
+  height: 22px;
+  font-size: 12px;
+}
+.map-commands-list :not(:hover,.is-selected) > button.map-commands-insert,
+.map-commands-list button.map-commands-paste-here[hidden] { display: none }
+.map-commands-list .map-commands-row:not(.is-selected)[data-type=if] b,
+.map-commands-list .map-commands-row:not(.is-selected)[data-type=for] b,
+.map-commands-list .map-commands-row:not(.is-selected)[data-type=Switch] b { color: #b19aff }
+.map-commands-list .map-commands-row:not(.is-selected)[data-type=ShowDialogue] b { color: var(--help) }

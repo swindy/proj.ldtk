@@ -1,0 +1,52 @@
+/* The same controls are mounted in the narrow event sidebar and in command dialogs. */
+.se-fields, .se-fields :is(.se-children, .se-input) {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.se-fields .se-row {
+  display: flex;
+  min-width: 0;
+  align-items: start;
+  gap: 4px;
+}
+.se-fields :is(.se-field, .se-fold) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.se-fields .se-field {
+  display: grid;
+  grid-template-columns: minmax(0, min(34%, 108px)) minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+}
+.se-fields :is(.se-field > span, small) { color: var(--label) }
+.se-fields .se-field > span { cursor: pointer }
+.event-window .se-fields :is(input:not([type=checkbox]), select, textarea) {
+  width: 100%;
+  border: 1px solid var(--bg-light);
+  background-color: var(--bg-dark);
+  color: white;
+  padding: 3px 6px;
+}
+.event-window .se-fields :is(input, textarea, select):focus { border-color: var(--accent) }
+.event-window .se-fields textarea { height: 80px; min-height: 54px; resize: vertical }
+.event-window .se-fields select { text-overflow: ellipsis; padding-right: 18px }
+.se-fields .se-fold > summary {
+  cursor: pointer;
+  padding: 4px 6px;
+  color: var(--label);
+  background: var(--bg-dark);
+}
+.se-fields .se-fold > summary:hover { color: var(--accent) }
+.se-fields .se-count { float: right; color: var(--bg-lighter); font: 12px/1.5 monospace }
+.se-fields .se-children {
+  padding-left: 8px;
+  margin-top: 6px;
+  border-left: 1px solid var(--bg-light);
+}
+.se-fields .se-actions { display: flex; gap: 2px }
+.event-window .se-fields .se-actions button { width: 22px; padding-inline: 0 }
+.event-window .se-fields .se-actions button:last-child:hover { background: #b02e26 }

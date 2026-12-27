@@ -50,9 +50,16 @@ class MapEventDialog {
 	static final frequencies:Choices = [["1","1 · 最低"], ["2","2 · 低"], ["3","3 · 标准"], ["4","4 · 高"], ["5","5 · 最高"]];
 	static final flags:Choices = [["walkAnime","步行动画"], ["stepAnime","踏步动画"], ["directionFix","固定朝向"], ["through","穿透"]];
 	static var clipboard:Null<EventPage>;
+	static var splitClipboard:Null<EventPage>;
+	static final splitTriggers:Choices = [
+		["ActionButton","确定键"], ["PlayerTouch","玩家接触"], ["Search","调查"]
+	];
 
 	final doc:Document;
 	final options:Dynamic;
+	final split:Dynamic;
+	final common:Bool;
+	final splitUi:Dynamic;
 	final dialog:DialogElement;
 	final history:Array<Snapshot> = [];
 	final redo:Array<Snapshot> = [];
@@ -72,11 +79,19 @@ class MapEventDialog {
 	function new(doc:Document, options:Dynamic) {
 		this.doc = doc;
 		this.options = options;
+		split = options.split;
+		common = options.common == true;
+		splitUi = split==null ? null : EventUi.asset("split-events.cjs");
 		event = copy(options.event);
 		exists = options.existing == true;
 		dialog = cast node(doc.body,"dialog");
 		dialog.id = "mapEventDialog";
 		EventUi.attach(dialog);
+		if( split!=null ) {
+			dialog.classList.add("v2-event");
+			if( common ) dialog.classList.add("v2-common");
+			for( css in ["split-events","split-event-fields","split-commands"] ) EventUi.styles(doc,css);
+		}
 		dialog.setAttribute("aria-labelledby","mapEventTitle");
 		EventUi.isolate(dialog);
 		dialog.onkeydown = onKeyDown;
@@ -156,6 +171,7 @@ class MapEventDialog {
 		final el:InputElement = cast node(parent,"input");
 		el.type = type;
 		el.name = name;
+		if (split!=null && type=="number") el.required = true;
 		el.value = value == null ? "" : Std.string(value);
 		el.disabled = disabled;
 		el.oninput = () -> change(() -> {
@@ -213,6 +229,19 @@ class MapEventDialog {
 
 	/** Focus the first invalid field even if its page is not selected. */
 	function validatePages():Bool {
+		if( split!=null ) {
+			var invalid:Dynamic = dialog.querySelector("input:invalid,textarea:invalid");
+			if( invalid!=null ) {
+				invalid.reportValidity();
+				return false;
+			}
+			try splitUi.validate(event,common,split)
+			catch( e:Dynamic ) {
+				notify(e?.message ?? Std.string(e),true);
+				return false;
+			}
+			return true;
+		}
 		for (index => page in event.pages) {
 			final missing = Lambda.find(page.conditions,c -> ["Switch","Variable","VariableAtLeast"].contains(c.type)
 				&& (c.key == null || StringTools.trim(c.key) == ""));
@@ -317,10 +346,21 @@ class MapEventDialog {
 
 		function choose(id:Null<Int>) {
 			pop.close();
-			change(() -> page.graphic = id == null ? null : {characterId:id,direction:orientation.value});
+			change(() -> {
+				if( id==null ) page.graphic = null;
+				else if( split!=null && page.graphic?.characterId!=null ) {
+					page.graphic.characterId = id;
+					page.graphic.direction = orientation.value;
+				}
+				else page.graphic = {characterId:id,direction:orientation.value};
+			});
 		}
 
 		button(strip,"graphic-none","无图像",() -> choose(null));
+		if( split!=null ) button(strip,"graphic-tile","关卡图块",()->{
+			pop.close();
+			change(()->page.graphic=cast {tile:0,source:"levelTileset"});
+		});
 		final label = node(strip,"label",null,"朝向");
 		orientation = select(label,"graphicDirection",directions,dir,value -> {
 			for (i => b in cells) {
@@ -462,6 +502,10 @@ class MapEventDialog {
 		}
 	}
 
+	function editField(fn:Void->Void, ?element:Element) {
+		change(fn,element==null,element);
+	}
+
 	function details(parent:Element, page:EventPage) {
 		function panel(title:String, cls:String) {
 			final section = node(parent,"section","me-panel "+cls);
@@ -470,25 +514,31 @@ class MapEventDialog {
 		}
 		final tests = panel("出现条件","me-conditions");
 		tests.title = "全部条件满足时出现。多个事件页同时满足时，优先执行编号最大的页。";
-		conditions(tests,page);
+		if( split!=null ) splitUi.conditions(tests,page,split,editField);
+		else conditions(tests,page);
 		final box = panel("图像","me-graphic");
 		final view = button(box,"graphic","",() -> pickGraphic(page));
 		view.title = "选择事件图像";
 		final img = page.graphic;
-		final url = img!=null ? actorsUrl() : null;
+		final url = img?.characterId!=null ? actorsUrl() : null;
+		final tile:Dynamic = img;
 		if (url != null) {
 			graphic(view,url,img.characterId,img.direction,4);
 			view.title = "角色 #"+img.characterId+" · 点击更换";
 		}
-		else node(view,"span","me-empty",img != null ? "角色 #"+img.characterId : "＋ 选择");
-		if (img != null) select(box,"direction",directions,img.direction,v -> change(() -> img.direction=v)).title = "初始朝向";
+		else node(view,"span","me-empty",tile?.tile!=null ? "关卡图块" : img?.characterId!=null ? "角色 #"+img.characterId : "＋ 选择");
+		if (img?.characterId!=null) select(box,"direction",directions,img.direction,v -> change(() -> img.direction=v)).title = "初始朝向";
+		if (tile?.tile!=null) input(box,"tile",tile.tile,v->tile.tile=v,"number").title = "图块编号";
 
 		final movement:Movement = {type:"fixed",speed:3,frequency:3,route:[]};
 		if (page.movement != null)
 			for (k in Reflect.fields(page.movement)) Reflect.setField(movement,k,Reflect.field(page.movement,k));
 		function set(k:String,v:Dynamic) change(() -> {
-			Reflect.setField(movement,k,v);
-			page.movement = movement;
+			if( split!=null && page.movement!=null ) Reflect.setField(page.movement,k,v);
+			else {
+				Reflect.setField(movement,k,v);
+				page.movement = movement;
+			}
 		});
 		final moving = panel("自主移动","me-move");
 		function mode(label:String,k:String,values:Choices) {
@@ -509,14 +559,21 @@ class MapEventDialog {
 			checkbox(controls,k,pair[1],Reflect.field(page,k) ?? (k == "walkAnime"),v -> change(() -> Reflect.setField(page,k,v),false));
 		}
 		select(panel("优先级","me-priority"),"priority",priorities,page.priority ?? "below",v -> change(() -> page.priority=v,false));
-		select(panel("触发条件","me-trigger"),"trigger",triggers,page.trigger,v -> change(() -> page.trigger=v,false));
+		select(panel("触发条件","me-trigger"),"trigger",split==null ? triggers : splitTriggers,page.trigger,
+			v -> change(() -> {
+				page.trigger=v;
+				if( split!=null ) splitUi.setTrigger(page);
+			},split!=null));
+		if( split!=null ) splitUi.pageOptions(parent,page,event,split,editField);
 	}
 
 	function header(page:EventPage) {
 		final top = node(dialog,"div","me-bar me-form");
 		EventUi.icon(top,"entity");
-		node(top,"strong",null,"事件编辑器").id = "mapEventTitle";
-		final location = options.library == true ? "事件库 · "+event.id : options.level+"   ·   ("+options.x+", "+options.y+")";
+		node(top,"strong",null,common ? "公共事件编辑器" : "事件编辑器").id = "mapEventTitle";
+		final location = options.library == true ? common ? "公共事件 · "+event.id :
+			split!=null ? "地图事件 · "+options.event.entityIid : "事件库 · "+event.id :
+			options.level+"   ·   ("+options.x+", "+options.y+")";
 		node(top,"span","me-location",location);
 		undoButton = button(top,"undo","↶",() -> restore(history,redo));
 		undoButton.title = "撤销  Ctrl+Z";
@@ -527,27 +584,34 @@ class MapEventDialog {
 		final fields = node(dialog,"div","me-form me-header");
 		input(node(fields,"label",null,"名称"),"name",event.name,v -> event.name=v);
 		input(node(fields,"label",null,"备注"),"note",event.note,v -> event.note=v);
+		if( common ) {
+			splitUi.commonHeader(fields,event,split,editField);
+			return;
+		}
 		final pages = event.pages;
 		final tools = node(fields,"div","me-actions");
+		function emptyPage():EventPage return split!=null ? splitUi.blankPage() : blank();
 		button(tools,"new-page","新建事件页",() -> change(() -> {
 			pageIndex = pages.length;
-			pages.push(blank());
+			pages.push(emptyPage());
 		}));
 		var paste:ButtonElement = null;
 		button(tools,"copy-page","复制事件页",() -> {
-			clipboard = copy(page);
+			if( split!=null ) splitClipboard = copy(page);
+			else clipboard = copy(page);
 			paste.disabled = false;
 			notify("已复制第 "+(pageIndex+1)+" 页");
-		});
+		},page==null);
 		paste = button(tools,"paste-page","粘贴事件页",() -> change(() -> {
-			pages.insert(++pageIndex,copy(clipboard));
-		}),clipboard == null);
+			if( pages.length>0 ) pageIndex++;
+			pages.insert(pageIndex,copy(split!=null ? splitClipboard : clipboard));
+		}),split!=null ? splitClipboard==null : clipboard==null);
 		paste.title = "复制到当前页后方";
 		button(tools,"delete-page","删除事件页",() -> change(() -> {
 			pages.splice(pageIndex,1);
-			if (pageIndex >= pages.length) pageIndex = pages.length-1;
-		}),pages.length == 1);
-		button(tools,"clear-page","清空事件页",() -> change(() -> pages[pageIndex]=blank()));
+			if (pageIndex >= pages.length) pageIndex = pages.length==0 ? 0 : pages.length-1;
+		}),split==null ? pages.length==1 : page==null);
+		button(tools,"clear-page","清空事件页",() -> change(() -> pages[pageIndex]=emptyPage()),page==null);
 
 		final tabs = node(dialog,"div","me-form me-tabs");
 		tabs.setAttribute("role","tablist");
@@ -560,7 +624,7 @@ class MapEventDialog {
 			tab.dataset.page = Std.string(i);
 			tab.setAttribute("role","tab");
 			tab.setAttribute("aria-selected",Std.string(i == pageIndex));
-			final trigger = Lambda.find(triggers,pair -> pair[0] == p.trigger);
+			final trigger = Lambda.find(split==null ? triggers : splitTriggers,pair -> pair[0] == p.trigger);
 			tab.title = "第 "+(i+1)+" 页 · "+(trigger == null ? p.trigger : trigger[1]);
 		}
 		function shift(d:Int) change(() -> {
@@ -568,9 +632,14 @@ class MapEventDialog {
 			pageIndex += d;
 			pages.insert(pageIndex,page);
 		});
-		node(tabs,"span","me-hint","同时满足条件时，优先使用编号较大的页");
+		if( split!=null ) {
+			var source:Dynamic = event;
+			checkbox(tabs,"enabled","启用",source.enabled==true,v->change(()->source.enabled=v,false));
+			input(node(tabs,"label","me-order","执行顺序"),"order",source.order,v->source.order=v,"number");
+		}
+		else node(tabs,"span","me-hint","同时满足条件时，优先使用编号较大的页");
 		button(tabs,"move-page-left","←",() -> shift(-1),pageIndex==0).title = "当前页左移";
-		button(tabs,"move-page-right","→",() -> shift(1),pageIndex==pages.length-1).title = "当前页右移";
+		button(tabs,"move-page-right","→",() -> shift(1),pageIndex>=pages.length-1).title = "当前页右移";
 	}
 
 	function render() {
@@ -578,11 +647,13 @@ class MapEventDialog {
 		final editingCommands = doc.activeElement?.closest(".me-right") != null;
 		final scroll = dialog.querySelector(".me-left")?.scrollTop ?? 0;
 		dialog.textContent = "";
-		final page = event.pages[pageIndex];
+		final page = common ? null : event.pages[pageIndex];
 		header(page);
 		final body = node(dialog,"div","me-body");
 		final left = node(body,"div","me-left me-form");
-		details(left,page);
+		if( common ) splitUi.commonDetails(left,event,split,editField);
+		else if( page==null ) splitUi.pageOptions(left,null,event,split,editField);
+		else details(left,page);
 		final right = node(body,"section","me-right");
 		final title = node(right,"div","me-section-title");
 		node(title,"span",null,"执行内容");
@@ -597,17 +668,29 @@ class MapEventDialog {
 		button(footer,"cancel","取消",() -> dialog.close("cancel"));
 		button(footer,"apply","应用",() -> commit("apply"));
 		notify();
-		MapCommandList.render(content,page.commands,{
+		if( split!=null ) {
+			var source:Dynamic = event;
+			if( !common && page==null ) {
+				node(content,"p","me-hint","此事件没有事件页。可保留位置锚点，或新建事件页来添加指令。");
+				button(content,"add-page","新建事件页",()->change(()->event.pages.push(splitUi.blankPage())));
+			}
+			else EventUi.asset("split-commands.cjs").render(content,common ? source.program : page.commands,{
+				db:split, common:common, story:source.dialect=="StoryProgram", trigger:page?.trigger, toolbar:toolbar, change:change
+			});
+			if( options.library==true ) notify("确认后请在"+(options.database==true?"数据库应用修改":"事件库保存"));
+		}
+		else MapCommandList.render(content,page.commands,{
 			db:options.db, rows:options.rows ?? [], events:options.events ?? [],
 			toolbar:toolbar, change:change, refresh:render
 		});
 		left.scrollTop = scroll;
 		final selected:Dynamic = dialog.querySelector(".me-tab-strip [aria-selected=true]");
-		selected.scrollIntoView({block:"nearest","inline":"nearest"});
+		selected?.scrollIntoView({block:"nearest","inline":"nearest"});
 		// Keep keyboard shortcuts inside the dialog after a rebuild, including undo/redo.
 		if (dialog.open && !busy) {
 			final target:Dynamic = editingCommands ? content.querySelector("[tabindex]") : dialog;
-			target.focus({preventScroll:true});
+			if( target==null ) dialog.focus();
+			else target.focus({preventScroll:true});
 		}
 	}
 }

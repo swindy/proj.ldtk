@@ -22,6 +22,10 @@ class DatabaseEditor {
 	final hint:Dynamic;
 	final selected:Map<String,Int> = [];
 	var db:Null<DatabaseModel>;
+	var split:Dynamic;
+	var table:String;
+	var view:Null<String>;
+	var tableSearch:Dynamic;
 	public var category(default,null):String;
 	var rows:Array<Dynamic> = [];
 	var index = 0;
@@ -38,25 +42,31 @@ class DatabaseEditor {
 		EventUi.styles(root.ownerDocument,"database");
 		nav = node(root,"nav","db-nav");
 		nav.setAttribute("aria-label","数据库分类");
-		for( c in DatabaseModel.categories ) {
-			var tab = button(nav,c.label,()->show(c.id),"db-tab");
-			tab.dataset.dbTab = c.id;
-			var icon = switch c.id {
-				case "actors","enemies","entities": "entity";
-				case "classes","types": "enum";
-				case "skills": "wizard";
-				case "items","shops": "folder";
-				case "weapons","armors": "pick";
-				case "troops": "layer";
-				case "states": "toggleOn";
-				case "animations": "gridView";
-				case "tilesets": "tile";
-				case "events": "list";
-				case "terms": "doc";
-				default: "settings";
-			};
-			EventUi.icon(tab,icon);
+		var path = host.projectPath();
+		if( Events.isSplit(path) ) {
+			split = EventUi.asset("split-database.cjs").create(path);
+			root.classList.add("db-split");
+			tableSearch = node(node(nav,"div","db-filter"),"input");
+			tableSearch.type = "search";
+			tableSearch.placeholder = "筛选分类";
+			tableSearch.oninput = _->filterTabs();
+			var tabs:Array<{id:String,group:String,label:String,table:String,?view:Bool}> = split.tabs;
+			var group = "";
+			var section:Dynamic = null;
+			for( c in tabs ) {
+				if( group!=c.group ) {
+					group = c.group;
+					section = node(nav,"section");
+					node(section,"h3",null,group);
+				}
+				addTab(section,c.id,c.label,c.table,c.view==true);
+			}
+			if( initial=="actors" && !Lambda.exists(tabs,c->c.id=="actors") )
+				initial = tabs.length>0 ? tabs[0].id : "entities";
+			var native = node(nav,"section","db-project-tabs");
+			for( id in ["entities","tilesets"] ) addTab(native,id,DatabaseModel.label(id));
 		}
+		else for( c in DatabaseModel.categories ) addTab(nav,c.id,c.label);
 		records = node(root,"aside","db-records");
 		detail = node(root,"main","db-detail");
 		var footer = node(root,"footer","db-footer");
@@ -79,6 +89,50 @@ class DatabaseEditor {
 		show(initial);
 	}
 
+	function addTab(parent:Dynamic,id:String,label:String,?path:String,derived=false) {
+		var tab = button(parent,label,()->show(id),"db-tab");
+		tab.dataset.dbTab = id;
+		if( derived ) {
+			tab.dataset.dbView = path;
+			tab.title = id=="enemies" ? "敌人 · 普通兵、敌将、敌方装备与技能" : label+" · game/"+path+".json";
+		}
+		else {
+			if( path!=null ) tab.dataset.dbTable = path;
+			tab.title = path==null ? label : label+" · game/"+path+".json";
+		}
+		var icon = switch id {
+			case "actors","enemies","entities": "entity";
+			case "classes","types": "enum";
+			case "skills": "wizard";
+			case "items","shops": "folder";
+			case "weapons","armors","accessories": "pick";
+			case "troops","battles","rift-troops": "layer";
+			case "states","flags": "toggleOn";
+			case "animations","images","attack-clips","defeat-profiles": "gridView";
+			case "tilesets": "tile";
+			case "terms","dialogues": "doc";
+			case "settings","new-game","system","display": "settings";
+			default: "list";
+		};
+		EventUi.icon(tab,icon);
+	}
+
+	function filterTabs() {
+		var q = StringTools.trim(tableSearch.value).toLowerCase();
+		var sections:js.html.NodeList = nav.querySelectorAll("section:not(.db-project-tabs)");
+		for( section in sections ) {
+			var el:Dynamic = section;
+			var any = false;
+			var tabs:js.html.NodeList = el.querySelectorAll("button");
+			for( t in tabs ) {
+				var tab:Dynamic = t;
+				tab.hidden = (el.firstChild.textContent+" "+tab.title).toLowerCase().indexOf(q)<0;
+				if( !tab.hidden ) any = true;
+			}
+			el.hidden = !any;
+		}
+	}
+
 	function action(parent:Dynamic,id:String,label:String,run:Void->Void,cls="gray"):Dynamic {
 		var b = button(parent,label,()->{
 			if( !busy ) try run() catch(e:Dynamic) message(Std.string(e),true);
@@ -93,13 +147,21 @@ class DatabaseEditor {
 		status.classList.toggle("db-error",error);
 	}
 
+	function dirty():Bool return split!=null ? split.changed() : db!=null && db.changed();
+	function selectionKey():String return view ?? table;
+	function rowName(r:Dynamic):String return split!=null ? split.name(table,r,view) : r.name==null || r.name=="" ? r.id : r.name;
+	function rowId(r:Dynamic):String {
+		var key:String = view=="defeat-profiles" ? "group" : split!=null ? split.key(table) : "id";
+		return Std.string(Reflect.field(r,key)??"");
+	}
+
 	function changed() {
-		message(db!=null && db.changed() ? "有未应用的修改" : "");
+		message(dirty() ? "有未应用的修改" : "");
 		if( list!=null ) {
 			var active = list.querySelector(".is-selected");
 			if( active!=null && rows[index]!=null ) {
-				active.lastChild.textContent = rows[index].name;
-				active.title = rows[index].id;
+				active.lastChild.textContent = rowName(rows[index]);
+				active.title = rowName(rows[index])+" · "+rowId(rows[index]);
 			}
 		}
 	}
@@ -117,16 +179,18 @@ class DatabaseEditor {
 
 	function apply(close:Bool) {
 		if( busy ) return;
-		var write = db!=null && db.changed();
-		if( write ) db.validate();
+		var write = dirty();
+		if( write ) {
+			if( split!=null ) split.validate(); else db.validate();
+		}
 		saveProject(()->{
 			if( write ) {
-				if( db.path!=host.projectPath() ) throw new js.lib.Error("工程路径已改变，请重新打开数据库");
-				db.save();
+				if( (split!=null ? split.path : db.path)!=host.projectPath() ) throw new js.lib.Error("工程路径已改变，请重新打开数据库");
+				if( split!=null ) split.save(); else db.save();
 			}
 			message("已应用");
 			if( close ) host.close();
-			else if( db==null && !isProjectTab(category) ) show(category);
+			else if( db==null && split==null && !isProjectTab(category) ) show(category);
 		});
 	}
 
@@ -136,11 +200,17 @@ class DatabaseEditor {
 		if( busy ) return;
 		category = id;
 		var tab = nav.querySelector('[data-db-tab="'+id+'"]');
+		view = split!=null && tab.dataset.dbView!=null ? id : null;
+		table = view!=null ? tab.dataset.dbView : split!=null ? tab.dataset.dbTable : DatabaseModel.table(id);
+		if( split!=null && tab.hidden ) {
+			tableSearch.value = "";
+			filterTabs();
+		}
 		var old = nav.querySelector(".is-selected");
 		if( old!=null ) { old.classList.remove("is-selected"); old.removeAttribute("aria-current"); }
 		tab.setAttribute("aria-current","true");
 		tab.classList.add("is-selected");
-		tab.scrollIntoView({block:"nearest"});
+		if( split==null || !isProjectTab(id) ) tab.scrollIntoView({block:"nearest"});
 		root.dataset.category = id;
 		detail.hidden = isProjectTab(id);
 		detail.replaceChildren();
@@ -148,7 +218,8 @@ class DatabaseEditor {
 		records.replaceChildren();
 		list = null;
 		rows = [];
-		hint.textContent = switch id {
+		hint.textContent = view=="enemies" ? "与角色共用名称、图像和基础能力，普通兵按章节设置  ·  Ctrl+S 应用全部修改"
+			: split!=null && !isProjectTab(id) ? "game/"+table+".json  ·  Ctrl+S 应用全部修改" : switch id {
 			case "entities","tilesets": "实体和图块集直接修改工程，取消只放弃数据库草稿";
 			case "actors": "试玩读取名称、基础能力和技能。图像、职业和装备保存在数据库中";
 			case "enemies","troops": "敌人和敌群共用记录，分别编辑能力和编队奖励";
@@ -168,41 +239,26 @@ class DatabaseEditor {
 				action(info,"save-project","保存工程",()->saveProject(()->show(category)),"blue");
 				return;
 			}
-			if( Events.isSplit(path) ) {
-				var table = switch id {
-					case "actors","classes": "actors/"+id;
-					case "items","weapons","armors": "inventory/"+id;
-					case "skills","states": "skills/"+id;
-					case "enemies": "skills/enemy-profiles";
-					case "troops": "battle/troops";
-					case "events","shops": "events/common-events";
-					case "animations": "resources/animations";
-					case "terms": "text/terms";
-					case "types": "system/types";
-					default: "system/settings";
-				};
-				hint.textContent = "分类数据在独立窗口中保存到工程";
-				hint.title = hint.textContent;
-				var info = note(DatabaseModel.label(id)+" · game/"+table+".json");
-				action(info,"split-tables","打开分类数据库",()->Events.openTable(root.ownerDocument,path,table),"blue");
-				return;
+			if( view!=null ) rows = split.viewRows(view);
+			else if( split!=null ) rows = split.rows(table);
+			else {
+				if( db==null ) db = new DatabaseModel(path);
+				if( id=="events" ) rows = Events.current(path).events;
+				else if( id=="system" || id=="display" ) { render(); return; }
+				else rows = db.rows(id);
 			}
-			if( db==null ) db = new DatabaseModel(path);
-			if( id=="events" ) rows = Events.current(path).events;
-			else if( id=="system" || id=="display" ) { render(); return; }
-			else rows = db.rows(id);
 			records.hidden = false;
-			var title = node(records,"div","db-title",DatabaseModel.label(id));
+			var title = node(records,"div","db-title",tab.textContent);
 			node(title,"span","db-count",Std.string(rows.length));
 			search = node(records,"input","db-search");
 			search.type = "search";
-			search.placeholder = "搜索名称或 ID";
+			search.placeholder = split!=null ? "搜索名称、ID 或内容" : "搜索名称或 ID";
 			search.oninput = _->renderList();
 			list = node(records,"div","db-list");
 			actions = node(records,"div","db-actions");
-			select(selected.get(DatabaseModel.table(id))??0);
+			select(selected.get(selectionKey())??0);
 		} catch(e:Dynamic) {
-			note("无法读取"+DatabaseModel.label(id)+" · "+Std.string(e));
+			note("无法读取"+tab.textContent+" · "+Std.string(e));
 			message("请检查工程数据",true);
 		}
 	}
@@ -218,12 +274,15 @@ class DatabaseEditor {
 		var filter = StringTools.trim(search.value).toLowerCase();
 		for( i in 0...rows.length ) {
 			var r = rows[i];
-			var name:String = r.name==null || r.name=="" ? r.id : r.name;
+			var name = rowName(r);
+			var id = rowId(r);
 			var number = StringTools.lpad(Std.string(i+1),"0",4);
-			if( (number+" "+name+" "+r.id).toLowerCase().indexOf(filter)<0 ) continue;
+			if( filter!="" && (number+" "+name+" "+id).toLowerCase().indexOf(filter)<0
+				&& (split==null || haxe.Json.stringify(r).toLowerCase().indexOf(filter)<0) ) continue;
 			var item = button(list,"",()->select(i),"db-row");
-			item.title = Std.string(r.id);
+			item.title = name+" · "+id;
 			item.dataset.dbRow = i;
+			if( isEventTable() ) item.ondblclick = _->editEvent();
 			item.classList.toggle("is-selected",index==i);
 			node(item,"span","db-number",number);
 			node(item,"span",null,name);
@@ -233,11 +292,15 @@ class DatabaseEditor {
 
 	function select(i:Int) {
 		index = Std.int(Math.max(0,Math.min(i,rows.length-1)));
-		selected.set(DatabaseModel.table(category),index);
-		renderList();
+		selected.set(selectionKey(),index);
+		if( list.childElementCount==0 ) renderList();
+		else {
+			list.querySelector(".is-selected")?.classList.remove("is-selected");
+			list.querySelector('[data-db-row="'+index+'"]')?.classList.add("is-selected");
+		}
 		list.querySelector(".is-selected")?.scrollIntoView({block:"nearest"});
 		actions.replaceChildren();
-		if( category!="events" ) {
+		if( split!=null ? view==null && split.canAdd(table) : category!="events" ) {
 			action(actions,"add","新建",()->add(false),"blue");
 			action(actions,"copy","复制",()->add(true)).disabled = rows.length==0;
 			action(actions,"delete","删除",confirmDelete,"red").disabled = rows.length==0;
@@ -247,28 +310,77 @@ class DatabaseEditor {
 	}
 
 	function add(copy:Bool) {
-		db.add(category,copy ? rows[index] : null);
-		selected.set(DatabaseModel.table(category),rows.length-1);
+		if( split!=null ) split.add(table,copy ? rows[index] : null);
+		else db.add(category,copy ? rows[index] : null);
+		selected.set(table,rows.length-1);
 		show(category);
-		var input = detail.querySelector('[name="name"]');
-		input.focus();
-		input.select();
+		var input = detail.querySelector('[name="name"], [name="label"]');
+		if( input!=null ) { input.focus(); input.select(); }
 	}
 
 	function confirmDelete() {
 		actions.replaceChildren();
-		action(actions,"confirm-delete","确认删除",()->{
-			db.remove(category,rows[index]);
+		var label = split!=null && split.key(table)=="itemId" ? "连同物品删除" : "确认删除";
+		action(actions,"confirm-delete",label,()->{
+			if( split!=null ) split.remove(table,rows[index]);
+			else db.remove(category,rows[index]);
 			show(category);
 		},"red");
 		action(actions,"keep","取消",()->select(index));
+	}
+
+	function isEventTable():Bool {
+		return split!=null && view==null && (table=="events/common-events" || table=="events/map-events");
+	}
+
+	function editEvent() {
+		openEvent(rows[index]);
+	}
+
+	function openEvent(row:Dynamic) {
+		if( row==null || busy ) return;
+		EventLibrary.editSplit(root.ownerDocument,split,table=="events/common-events",row,host.atlas,true,next->{
+			split.updateEvent(table,row,next);
+			if( view=="shops" ) { show(category); return; }
+			changed();
+			render();
+		});
 	}
 
 	function render() {
 		var top = detail.scrollTop;
 		detail.replaceChildren();
 		var row:Dynamic = rows[index];
-		switch category {
+		if( split!=null ) {
+			if( row==null ) {
+				var info:{message:String,links:Array<Dynamic>} = split.empty(table,view);
+				var box = note(info.message);
+				for( tab in info.links ) action(box,"goto-"+tab.id,tab.label,()->show(tab.id));
+				if( view==null && split.canAdd(table) ) action(box,"first","＋ 新建记录",()->add(false),"blue");
+			}
+			else if( view=="shops" ) {
+				EventUi.asset("split-shops.cjs").render(detail,split,row,{changed:changed, refresh:render, editEvent:openEvent});
+			}
+			else if( isEventTable() ) {
+				EventUi.styles(root.ownerDocument,"split-events");
+				EventUi.asset("split-events.cjs").summary(detail,table=="events/common-events",row,editEvent,split);
+			}
+			else EventUi.asset("split-form.cjs").render(detail,split,table,row,{
+				changed:changed, refresh:render,
+				enemy:view=="enemies", view:view,
+				showEnemy:(actor:Dynamic)->{
+					var enemies:Array<Dynamic> = split.enemyRows();
+					var target = enemies.indexOf(actor);
+					if( target>=0 ) {
+						selected.set("enemies",target);
+						show("enemies");
+					}
+				},
+				battler:(el:Dynamic,id:Null<Int>)->DatabaseImages.battler(el,id,host.atlas),
+				images:(el:Dynamic,visual:Dynamic,update:Void->Void)->DatabaseImages.render(el,visual,host.atlas,update,true)
+			});
+		}
+		else switch category {
 			case "events":
 				var box = note(row==null ? "从事件库新建公共事件或生成模板。" : (row.name??row.id)+" · "+row.pages.length+" 个事件页");
 				if( row!=null ) for( page in (row.pages:Array<Dynamic>) )

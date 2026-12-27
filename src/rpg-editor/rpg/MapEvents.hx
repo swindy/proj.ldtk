@@ -37,6 +37,10 @@ class MapEvents {
 	/** Shared library bindings are copied on edit so that only this cell changes. */
 	public static function session(o:Dynamic):Dynamic {
 		final p:String = o.path, iid:String = o.iid;
+		if (Events.isSplit(p)) {
+			o.split ??= EventUi.asset("split-database.cjs").create(p);
+			return EventUi.asset("split-map-events.cjs").session(o);
+		}
 		var data = Events.current(p);
 		var rows:Array<Dynamic> = o.rows;
 		final events:Array<Dynamic> = data.events;
@@ -121,17 +125,23 @@ class MapEvents {
 
 	/** Without game state, display the first page specifying a character graphic. */
 	public static function previews(p:String):Dynamic {
-		final data = Events.current(p);
+		final split = Events.isSplit(p);
+		final data:Dynamic = split ? null : Events.current(p);
+		final events:Array<Dynamic> = split
+			? EventUi.asset("split-database.cjs").create(p).rows("events/map-events")
+			: data.events;
 		final graphics:Map<String,Dynamic> = [];
-		for (event in (data.events:Array<Dynamic>)) {
-			for (page in (event.pages:Array<Dynamic>)) if (page.graphic != null) {
-				graphics.set(event.id,page.graphic);
+		for (event in events) {
+			if (split && event.enabled==false) continue;
+			for (page in (event.pages:Array<Dynamic>)) if (page.graphic?.characterId != null) {
+				graphics.set(split ? event.entityIid : event.id,page.graphic);
 				break;
 			}
 		}
 		final images:Dynamic = js.lib.Object.create(null);
-		for (iid in Reflect.fields(data.bindings)) {
-			final graphic = graphics.get(Reflect.field(data.bindings,iid));
+		final ids = split ? [for (iid in graphics.keys()) iid] : Reflect.fields(data.bindings);
+		for (iid in ids) {
+			final graphic = graphics.get(split ? iid : Reflect.field(data.bindings,iid));
 			if (graphic == null || !Std.isOfType(graphic.characterId,Int)
 				|| graphic.characterId < 0 || graphic.characterId > 239) continue;
 			final offset = switch graphic.direction {
@@ -146,6 +156,54 @@ class MapEvents {
 	}
 
 	public static function open(doc:js.html.Document,options:Dynamic):Dynamic {
+		if (Events.isSplit(options.path)) {
+			final ids:Array<String> = options.ids;
+			final extra:Array<String> = options.extra;
+			if (ids.length==0) options.iid = options.newIid();
+			else if (ids.length>1 || extra.length>0) return pick(doc,options,ids,extra);
+		}
 		return MapEventDialog.open(doc,session(options));
+	}
+
+	/** Several instances may share a trigger cell but own different pages. */
+	static function pick(doc:js.html.Document,o:Dynamic,ids:Array<String>,extra:Array<String>):Dynamic {
+		o.split = EventUi.asset("split-database.cjs").create(o.path);
+		final events:Array<Dynamic> = o.split.rows("events/map-events");
+		final picker = EventUi.node(doc.body,"dialog","me-popup me-form");
+		EventUi.attach(picker);
+		EventUi.isolate(picker);
+		picker.dataset.mapPick = "";
+		picker.setAttribute("aria-label","选择地图事件");
+		final bar = EventUi.node(picker,"div","me-bar");
+		EventUi.node(bar,"strong",null,"选择地图事件");
+		EventUi.node(bar,"span","me-location",o.level+" · ("+o.x+", "+o.y+")");
+		final status = EventUi.node(picker,"p","me-error");
+		var opened = false;
+		function choose(iid:String) {
+			try {
+				o.iid = iid;
+				MapEventDialog.open(doc,session(o));
+				opened = true;
+				picker.close();
+			} catch(e:Dynamic) status.textContent = Std.string(e);
+		}
+		for (iid in ids) {
+			final row:Dynamic = Lambda.find(events,e->e.entityIid==iid);
+			final line = EventUi.node(picker,"div","me-actions");
+			EventUi.node(line,"span","me-location",extra.contains(iid) ? "附加格" : "当前格");
+			final label = row==null ? "未配置 · "+iid : (row.name??iid)+" · "+row.pages.length+" 页";
+			final item = EventUi.button(line,label,()->choose(iid),"blue");
+			item.dataset.entityIid = iid;
+			item.title = iid;
+		}
+		final actions = EventUi.node(picker,"div","me-actions");
+		EventUi.button(actions,"在此新建",()->choose(o.newIid()),"blue","create");
+		EventUi.button(actions,"取消",()->picker.close(),"gray","cancel");
+		picker.onclose = _ -> {
+			picker.remove();
+			if (!opened && o.onClose!=null) o.onClose();
+		};
+		picker.showModal();
+		return picker;
 	}
 }

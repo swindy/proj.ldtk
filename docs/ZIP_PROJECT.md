@@ -3,7 +3,7 @@
 ## 使用方法
 
 - 新建工程默认保存为 ZIP 格式的 `.ldtk`。复制这一份文件即可带走已保存的关卡和工程资源。
-- 编辑器和配套游戏只打开格式为 `ldtk-zip`、版本为 1 且包含 `game/database.json` 和 `game/events.json` 的单文件工程。遇到旧工程时会提示先运行升级脚本。
+- `ldtk-zip` V2 工程通过 `game/runtime.json` 登记分表。直接打开「数据库」即可[在三栏面板编辑分表](rpg-runtime-design.md#42-数据库与实体编辑)。V1 工程使用 `game/database.json` 和 `game/events.json`，两种存储格式在同一个包中不能混用。
 - 在 ZIP 工程的 Project 设置中选择“导出标准 JSON 工程”，选择目标目录。编辑器先保存再创建 `<工程名>-json/`，已有同名目录时会停止。原版 LDtk 和只支持 JSON 的工具可打开其中的主文件。
 - 工程包中的图片和外部枚举是导入时的副本。需要更新时，使用编辑器重新选择源文件。移动工程后，若要使用 F6，请在新路径下配置本机试玩程序和地图根目录。
 
@@ -113,6 +113,8 @@ node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --cache-only
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun --atlas-only
 app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/workspace-unity/proj.tun
 app/node_modules/electron/dist/electron.exe tests/playtest/database.cjs D:/workspace-unity/proj.tun --missing
+app/node_modules/electron/dist/electron.exe tests/playtest/database-v2.cjs D:/workspace-unity/proj.tun
+app/node_modules/electron/dist/electron.exe tests/playtest/map-event-v2.cjs D:/workspace-unity/proj.tun
 node tests/playtest/archive-cli.cjs D:/workspace-unity/proj.tun D:/workspace-unity/proj.tun/Game/src-tauri/target/release/tun-game.exe
 ```
 
