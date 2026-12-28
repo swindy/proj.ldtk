@@ -179,6 +179,8 @@ class Editor extends Page {
 		return ME!=null && !ME.destroyed;
 	}
 
+	var jStartPlaytest : J;
+	var jStopPlaytest : J;
 	var playtestBusy = false;
 	var playtestSession:Null<String>;
 
@@ -191,7 +193,7 @@ class Editor extends Page {
 	function onPlaytestExit(_:Dynamic,info:Dynamic) {
 		if( info.session==playtestSession ) {
 			playtestSession = null;
-			jMainPanel.find(".stopPlaytest").hide();
+			jStopPlaytest.hide();
 		}
 	}
 
@@ -213,13 +215,13 @@ class Editor extends Page {
 			var size = MapEvents.gridSize(project);
 			position = {x:Std.int(m.levelX/size), y:Std.int(m.levelY/size), direction:"down"};
 		}
-		jMainPanel.find(".startPlaytest").text("…");
+		jStartPlaytest.prop("disabled", true);
 		playtestBusy = true;
 		var target = curLevel;
 		var original = project;
 		function finish(result:Dynamic) {
 			playtestBusy = false;
-			jMainPanel.find(".startPlaytest").text("▶");
+			jStartPlaytest.prop("disabled", false);
 			if( callback!=null ) callback(result);
 		}
 		saveForPlaytest(result -> {
@@ -243,7 +245,7 @@ class Editor extends Page {
 						mode:normal ? "normal" : "level", spawn:position, restart:playtestSession!=null
 					}).then((data:Dynamic) -> {
 						playtestSession = data.session;
-						jMainPanel.find(".stopPlaytest").show();
+						jStopPlaytest.show();
 						finish(data);
 					}, error -> {
 						N.error(L.untranslated(StringTools.htmlEscape(Std.string(error))));
@@ -274,8 +276,10 @@ class Editor extends Page {
 				case _:
 			});
 		});
-		jMainPanel.find(".startPlaytest").click(_ -> playtest());
-		jMainPanel.find(".stopPlaytest").hide().click(_ -> {
+		jStartPlaytest = jEditOptions.find(".startPlaytest");
+		jStopPlaytest = jEditOptions.find(".stopPlaytest");
+		jStartPlaytest.click(_ -> playtest());
+		jStopPlaytest.hide().click(_ -> {
 			electron.renderer.IpcRenderer.invoke("playtest:stop");
 		});
 		jMouseCoords = App.ME.jBody.find("xml.mouseCoords").clone().children().first();

@@ -10,16 +10,14 @@
 <div id="mainPanel">
 	<div id="mainBar">
 		<div class="buttons panels top">
+			<button class="world blue" title="World view" keys="~"><div class="icon world"></div></button>
+			<button class="editLevelInstance blue" title="Current level settings" keys="C"><div class="icon level"></div></button>
 			<button class="editProject brown" title="Project settings" keys="P"><div class="icon project"></div></button>
 			<button class="rpgEvents" aria-label="事件库" title="事件库 · 管理公共事件">
 				<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
 					<path d="M4 3a1 1 0 0 1 2 0v.5C12 0 15 7 21 3v11c-6 4-9-3-15 .5V22H4z"/>
 				</svg>
 			</button>
-			<button class="startPlaytest green" title="F5 正常启动 · F6 当前地图 · Shift+F6 鼠标落点" keys="F6">▶</button>
-			<button class="stopPlaytest red" title="停止试玩" keys="SHIFT+F5">■</button>
-			<button class="world blue" title="World view" keys="~"><div class="icon world"></div></button>
-			<button class="editLevelInstance blue" title="Current level settings" keys="C"><div class="icon level"></div></button>
 			<button class="editLayers" title="Layers" keys="L"><div class="icon layer"></div></button>
 			<button class="editEntities editDatabase" aria-label="数据库" title="数据库 · 按 E 直接打开实体">
 				<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
@@ -52,6 +50,14 @@
 
 
 <div id="editingOptions">
+	<div class="playtest" role="group" aria-label="试玩">
+		<button type="button" class="startPlaytest" aria-label="试玩当前地图" title="试玩当前地图 · F5 正常启动 · Shift+F6 鼠标落点" keys="F6" tip="right">
+			<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3v18l15-9z"/></svg>
+		</button>
+		<button type="button" class="stopPlaytest" aria-label="停止试玩" title="停止试玩" keys="SHIFT+F5" tip="right">
+			<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>
+		</button>
+	</div>
 
 	<div class="title visuals">Visuals</div>
 	<ul class="visuals">

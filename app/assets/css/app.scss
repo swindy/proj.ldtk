@@ -5417,11 +5417,11 @@ canvas#webgl {
 			margin-top: 8px;
 		}
 
-		.tools {
+		.playtest, .tools {
 			display: grid;
 			gap: 1px;
 
-			button.tool {
+			button {
 				position: relative;
 				display: grid;
 				place-items: center;
@@ -5446,11 +5446,6 @@ canvas#webgl {
 					width: 24px;
 					height: 24px;
 					margin: 0;
-					fill: none;
-					stroke: currentColor;
-					stroke-width: 1.9;
-					stroke-linecap: round;
-					stroke-linejoin: round;
 				}
 
 				&:hover {
@@ -5461,6 +5456,33 @@ canvas#webgl {
 				&:focus-visible {
 					outline: 2px solid #51aafa;
 					outline-offset: 1px;
+				}
+			}
+		}
+
+		.playtest {
+			button.startPlaytest:disabled {
+				cursor: wait;
+				.icon { display: none; }
+				&:after { content: "…"; }
+			}
+
+			button.stopPlaytest {
+				background-color: $softRed;
+				color: $lightRed;
+				border-color: currentColor;
+				&:hover { background-color: $darkRed; border-color: white; }
+			}
+		}
+
+		.tools {
+			button.tool {
+				.icon {
+					fill: none;
+					stroke: currentColor;
+					stroke-width: 1.9;
+					stroke-linecap: round;
+					stroke-linejoin: round;
 				}
 
 				&.selected {
