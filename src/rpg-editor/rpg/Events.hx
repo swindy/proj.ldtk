@@ -216,6 +216,7 @@ class Events {
 			for (i => page in (event.pages:Array<Dynamic>)) {
 				final at = event.id + '.pages[$i]';
 				if (page == null || !(spec.triggers:Array<String>).contains(page.trigger)) fail(at + ".trigger");
+				if (page.entityDefUid != null && (!Std.isOfType(page.entityDefUid,Int) || page.entityDefUid < 0)) fail(at + ".entityDefUid");
 				if (page.graphic != null) {
 					final id = page.graphic.characterId;
 					if (!Std.isOfType(id,Int) || id < 0 || id > 239) fail(at + ".graphic.characterId");

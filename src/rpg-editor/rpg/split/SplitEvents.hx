@@ -88,7 +88,7 @@ class SplitEvents {
 		final more = node(p,"div","ev-options");
 		if (page==null) p.classList.add("ev-marker");
 		else {
-			final skip = ["conditions","commands","movement","graphic","trigger","priority","walkAnime","stepAnime","directionFix","through"];
+			final skip = ["conditions","commands","movement","graphic","entityDefUid","trigger","priority","walkAnime","stepAnime","directionFix","through"];
 			final extra:Dynamic = panel(more,"事件页设置");
 			SplitEventFields.render(extra,page,{db:db,skip:skip,change:change});
 			if (page.graphic!=null) SplitEventFields.render(extra,page.graphic,{db:db,skip:["tile","characterId","direction"],prefix:"graphic.",change:change});

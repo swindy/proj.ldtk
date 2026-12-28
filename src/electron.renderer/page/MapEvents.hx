@@ -84,6 +84,24 @@ class MapEvents {
 		return rows;
 	}
 
+	function drawEntityPreview(def:data.def.EntityDef, x:Int, y:Int, cell:Int) {
+		var rect = def.uiTileRect ?? def.getDefaultTile();
+		var tileset = rect==null ? null : editor.project.defs.getTilesetDef(rect.tilesetUid);
+		if( tileset!=null && rect.w>0 && rect.h>0 && tileset.isTileRectInBounds(rect) ) {
+			var image = new h2d.Bitmap(tileset.getTileRect(rect),marks);
+			var scale = cell / Math.max(rect.w,rect.h);
+			image.setScale(scale);
+			image.setPosition(x+(cell-rect.w*scale)*0.5,y+(cell-rect.h*scale)*0.5);
+		}
+		else {
+			var core = display.EntityRender.renderCore(null,def).wrapper;
+			var scale = cell / Math.max(def.width,def.height);
+			core.setScale(scale);
+			core.setPosition(x+cell*0.5+(def.pivotX-0.5)*def.width*scale,y+cell*0.5+(def.pivotY-0.5)*def.height*scale);
+			marks.addChild(core);
+		}
+	}
+
 	public function update(active:Bool) {
 		active = active && editor.curLevel!=null;
 		marks.visible = active;
@@ -106,36 +124,51 @@ class MapEvents {
 			var atlas = editor.project.defs.getRpgTileset("Actors");
 			var images:Dynamic = null;
 			var split = rpg.Events.isSplit(editor.project.workPath);
-			if( atlas!=null ) {
-				try images = rpg.MapEvents.previews(editor.project.workPath)
-				catch(_) {} // An unreadable sidecar is reported on edit. Keep placement markers visible.
-			}
+			var targets = [];
+			var direct:Map<String,String> = [];
 			for(li in editor.curLevel.layerInstances)
 				for(e in li.entityInstances) if( split ? e.def.identifier=="MapEvent" : editable(e) ) {
-					var cell = li.def.gridSize;
-					var x = gridX(e)*cell, y = gridY(e)*cell;
-					var frame:Dynamic = images==null ? null : Reflect.field(images,e.iid);
-					if( frame!=null && atlas.ensureAtlasLoaded() ) {
-						marks.lineStyle(1,0xffcd66);
-						marks.beginFill(0x1c2138,0.85);
-						marks.drawRect(x,y,cell,cell);
-						marks.endFill();
-						var sprite = new h2d.Bitmap(atlas.getTileById(frame.tile),marks);
-						sprite.scaleY = cell / atlas.tileGridSize;
-						sprite.scaleX = frame.flip ? -sprite.scaleY : sprite.scaleY;
-						sprite.setPosition(frame.flip ? x+cell : x,y);
-						continue;
+					targets.push(e);
+					if( !split ) {
+						var fd = e.def.getFieldDef("eventId");
+						var id = fd==null ? null : e.getFieldInstance(fd,false)?.getFullJsonValue();
+						if( Std.isOfType(id,String) && id!="" ) direct.set(e.iid,id);
 					}
-					marks.lineStyle(1,0x29194b);
-					marks.beginFill(0xffcd66,0.93);
-					var half = cell * 0.5;
-					marks.moveTo(x+half,y+1);
-					marks.lineTo(x+cell-1,y+half);
-					marks.lineTo(x+half,y+cell-1);
-					marks.lineTo(x+1,y+half);
-					marks.lineTo(x+half,y+1);
-					marks.endFill();
 				}
+			if( targets.length>0 ) {
+				try images = rpg.MapEvents.previews(editor.project.workPath,direct)
+				catch(_) {} // An unreadable sidecar is reported on edit. Keep placement markers visible.
+			}
+			for(e in targets) {
+				var cell = e._li.def.gridSize;
+				var x = gridX(e)*cell, y = gridY(e)*cell;
+				var frame:Dynamic = images==null ? null : Reflect.field(images,e.iid);
+				var def = frame?.entityDefUid==null ? null : editor.project.defs.getEntityDef(frame.entityDefUid);
+				if( def!=null ) {
+					drawEntityPreview(def,x,y,cell);
+					continue;
+				}
+				if( frame?.tile!=null && atlas!=null && atlas.ensureAtlasLoaded() ) {
+					marks.lineStyle(1,0xffcd66);
+					marks.beginFill(0x1c2138,0.85);
+					marks.drawRect(x,y,cell,cell);
+					marks.endFill();
+					var sprite = new h2d.Bitmap(atlas.getTileById(frame.tile),marks);
+					sprite.scaleY = cell / atlas.tileGridSize;
+					sprite.scaleX = frame.flip ? -sprite.scaleY : sprite.scaleY;
+					sprite.setPosition(frame.flip ? x+cell : x,y);
+					continue;
+				}
+				marks.lineStyle(1,0x29194b);
+				marks.beginFill(0xffcd66,0.93);
+				var half = cell * 0.5;
+				marks.moveTo(x+half,y+1);
+				marks.lineTo(x+cell-1,y+half);
+				marks.lineTo(x+half,y+cell-1);
+				marks.lineTo(x+1,y+half);
+				marks.lineTo(x+half,y+1);
+				marks.endFill();
+			}
 		}
 		if( !opened && !editor.isLocked() && App.ME.overCanvas ) {
 			var m = editor.getMouse();

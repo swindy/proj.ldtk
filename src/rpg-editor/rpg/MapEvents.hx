@@ -126,34 +126,46 @@ class MapEvents {
 		};
 	}
 
-	/** Without game state, display the first page specifying a character graphic. */
-	public static function previews(p:String):Dynamic {
+	/** Preview the first page with an editor entity or a character graphic. */
+	public static function previews(p:String, ?direct:Map<String,String>):Dynamic {
 		final split = Events.isSplit(p);
 		final data:Dynamic = split ? null : Events.current(p);
 		final events:Array<Dynamic> = split
 			? SplitDatabase.create(p).rows("events/map-events")
 			: data.events;
-		final graphics:Map<String,Dynamic> = [];
+		final frames:Map<String,Dynamic> = [];
 		for (event in events) {
 			if (split && event.enabled==false) continue;
-			for (page in (event.pages:Array<Dynamic>)) if (page.graphic?.characterId != null) {
-				graphics.set(split ? event.entityIid : event.id,page.graphic);
+			for (page in (event.pages:Array<Dynamic>)) {
+				final graphic = page.graphic;
+				final frame:Dynamic = {};
+				if (page.entityDefUid != null) frame.entityDefUid = page.entityDefUid;
+				if (Std.isOfType(graphic?.characterId,Int) && graphic.characterId >= 0 && graphic.characterId <= 239) {
+					final offset = switch graphic.direction {
+						case "down": 0;
+						case "up": 2;
+						case "left","right": 4;
+						default: -1;
+					};
+					if (offset >= 0) {
+						frame.tile = graphic.characterId * 6 + offset;
+						frame.flip = graphic.direction == "left";
+					}
+				}
+				if (frame.entityDefUid == null && frame.tile == null) continue;
+				frames.set(split ? event.entityIid : event.id,frame);
 				break;
 			}
 		}
 		final images:Dynamic = js.lib.Object.create(null);
-		final ids = split ? [for (iid in graphics.keys()) iid] : Reflect.fields(data.bindings);
-		for (iid in ids) {
-			final graphic = graphics.get(split ? iid : Reflect.field(data.bindings,iid));
-			if (graphic == null || !Std.isOfType(graphic.characterId,Int)
-				|| graphic.characterId < 0 || graphic.characterId > 239) continue;
-			final offset = switch graphic.direction {
-				case "down": 0;
-				case "up": 2;
-				case "left","right": 4;
-				default: continue;
-			};
-			Reflect.setField(images,iid,{tile:graphic.characterId * 6 + offset, flip:graphic.direction == "left"});
+		if (split) {
+			for (iid => frame in frames) Reflect.setField(images,iid,frame);
+		} else {
+			for (iid in Reflect.fields(data.bindings)) {
+				final frame = frames.get(Reflect.field(data.bindings,iid));
+				if (frame != null) Reflect.setField(images,iid,frame);
+			}
+			if (direct != null) for (iid => id in direct) Reflect.setField(images,iid,frames.get(id));
 		}
 		return images;
 	}

@@ -2,6 +2,9 @@ package rpg;
 
 import rpg.split.SplitCommands;
 import rpg.split.SplitEvents;
+#if editor
+import page.Editor;
+#end
 
 import haxe.Json;
 import js.html.ButtonElement;
@@ -24,6 +27,7 @@ private typedef EventPage = {
 	var trigger:String;
 	var conditions:Array<Dynamic>;
 	var commands:Array<Dynamic>;
+	@:optional var entityDefUid:Int;
 	@:optional var graphic:{characterId:Int, direction:String};
 	@:optional var movement:Movement;
 	@:optional var priority:String;
@@ -37,6 +41,7 @@ private typedef EventDraft = {
 }
 
 private typedef Snapshot = { event:EventDraft, pageIndex:Int };
+private typedef CopiedPage = { value:EventPage, ?projectIid:String };
 private typedef Choices = Array<Array<String>>;
 
 /** One draft per window. Only the page clipboard is shared between events. */
@@ -52,9 +57,9 @@ class MapEventDialog {
 	static final speeds:Choices = [["1","1 · 最慢"], ["2","2 · 慢"], ["3","3 · 较慢"], ["4","4 · 标准"], ["5","5 · 快"], ["6","6 · 最快"]];
 	static final frequencies:Choices = [["1","1 · 最低"], ["2","2 · 低"], ["3","3 · 标准"], ["4","4 · 高"], ["5","5 · 最高"]];
 	static final flags:Choices = [["walkAnime","步行动画"], ["stepAnime","踏步动画"], ["directionFix","固定朝向"], ["through","穿透"]];
-	static var clipboard:Null<EventPage>;
-	static var splitClipboard:Null<EventPage>;
-	static var commonClipboard:Null<EventPage>;
+	static var clipboard:Null<CopiedPage>;
+	static var splitClipboard:Null<CopiedPage>;
+	static var commonClipboard:Null<CopiedPage>;
 	static final splitTriggers:Choices = [
 		["ActionButton","确定键"], ["PlayerTouch","玩家接触"], ["PlayerStep","玩家移动一步"],
 		["Search","调查"], ["EventTouch","事件接触"], ["Autorun","自动执行"], ["Parallel","并行处理"]
@@ -327,6 +332,20 @@ class MapEventDialog {
 		return options.atlas==null ? null : options.atlas("Actors");
 	}
 
+	#if editor
+	function pickEntity(page:EventPage) {
+		final pop = popover("实体浏览器");
+		ui.EventEntityBrowser.show(pop,page.entityDefUid,uid -> {
+			pop.close();
+			if (uid == page.entityDefUid) return;
+			change(() -> {
+				if (uid == null) Reflect.deleteField(page,"entityDefUid");
+				else page.entityDefUid = uid;
+			});
+		});
+	}
+	#end
+
 	function graphic(parent:Element, url:String, characterId:Int, direction:String, scale:Int) {
 		final sprite = node(parent,"span","me-sprite");
 		final offset = switch direction {
@@ -341,6 +360,14 @@ class MapEventDialog {
 		sprite.style.backgroundSize = 1536*scale+"px "+240*scale+"px";
 		sprite.style.backgroundPosition = '-${x}px -${y}px';
 		if (direction == "left") sprite.style.transform = "scaleX(-1)";
+	}
+
+	function renderGraphic(view:ButtonElement,page:EventPage) {
+		final img = page.graphic;
+		final tile:Dynamic = img;
+		final url = img?.characterId!=null ? actorsUrl() : null;
+		if (url != null) graphic(view,url,img.characterId,img.direction,4);
+		else node(view,"span","me-empty",tile?.tile!=null ? "关卡图块" : img?.characterId!=null ? "角色 #"+img.characterId : "＋ 选择");
 	}
 
 	function pickGraphic(page:EventPage) {
@@ -523,17 +550,23 @@ class MapEventDialog {
 		tests.title = "全部条件满足时出现。多个事件页同时满足时，优先执行编号最大的页。";
 		if( split!=null ) SplitEvents.conditions(tests,page,split,editField);
 		else conditions(tests,page);
+		#if editor
+		final box = panel("实体","me-graphic");
+		final graphicButton = button(box.firstElementChild,"graphic","角色图",() -> pickGraphic(page));
+		graphicButton.title = "设置试玩使用的角色图像与朝向";
+		final view = button(box,"entity","",() -> pickEntity(page));
+		view.title = "打开实体浏览器";
+		view.setAttribute("aria-label","选择实体");
+		if (page.entityDefUid != null) ui.EventEntityBrowser.renderSelection(view,page.entityDefUid);
+		else renderGraphic(view,page);
+		#else
 		final box = panel("图像","me-graphic");
 		final view = button(box,"graphic","",() -> pickGraphic(page));
 		view.title = "选择事件图像";
+		renderGraphic(view,page);
+		#end
 		final img = page.graphic;
-		final url = img?.characterId!=null ? actorsUrl() : null;
 		final tile:Dynamic = img;
-		if (url != null) {
-			graphic(view,url,img.characterId,img.direction,4);
-			view.title = "角色 #"+img.characterId+" · 点击更换";
-		}
-		else node(view,"span","me-empty",tile?.tile!=null ? "关卡图块" : img?.characterId!=null ? "角色 #"+img.characterId : "＋ 选择");
 		if (img?.characterId!=null) select(box,"direction",directions,img.direction,v -> change(() -> img.direction=v)).title = "初始朝向";
 		if (tile?.tile!=null) input(box,"tile",tile.tile,v->tile.tile=v,"number").title = "图块编号";
 
@@ -597,22 +630,32 @@ class MapEventDialog {
 		final pages = event.pages;
 		final tools = node(fields,"div","me-actions");
 		function emptyPage():EventPage return split!=null ? SplitEvents.blankPage(common) : blank();
-		function copiedPage():EventPage return common ? commonClipboard : split!=null ? splitClipboard : clipboard;
+		function copiedPage():CopiedPage return common ? commonClipboard : split!=null ? splitClipboard : clipboard;
 		button(tools,"new-page","新建事件页",() -> change(() -> {
 			pageIndex = pages.length;
 			pages.push(emptyPage());
 		}));
 		var paste:ButtonElement = null;
 		button(tools,"copy-page","复制事件页",() -> {
-			if( common ) commonClipboard = copy(page);
-			else if( split!=null ) splitClipboard = copy(page);
-			else clipboard = copy(page);
+			final entry:CopiedPage = {value:copy(page)};
+			#if editor
+			entry.projectIid = Editor.ME.project.iid;
+			#end
+			if( common ) commonClipboard = entry;
+			else if( split!=null ) splitClipboard = entry;
+			else clipboard = entry;
 			paste.disabled = false;
 			notify("已复制第 "+(pageIndex+1)+" 页");
 		},page==null);
 		paste = button(tools,"paste-page","粘贴事件页",() -> change(() -> {
 			if( pages.length>0 ) pageIndex++;
-			pages.insert(pageIndex,copy(copiedPage()));
+			final entry = copiedPage();
+			final pasted = copy(entry.value);
+			#if editor
+			// Entity definition UIDs are local to a single LDtk project.
+			if (entry.projectIid != Editor.ME.project.iid) Reflect.deleteField(pasted,"entityDefUid");
+			#end
+			pages.insert(pageIndex,pasted);
 		}),copiedPage()==null);
 		paste.title = "复制到当前页后方";
 		button(tools,"delete-page","删除事件页",() -> change(() -> {

@@ -47,6 +47,7 @@ enum abstract UiState(String) {
 	var RuleValuesColumns;
 	var IntGridPaletteColumns;
 	var EntityPaletteColumns;
+	var EventEntityGroup;
 	var TilesetColumnsPerRow;
 	var LayerUIFilter;
 }

@@ -295,6 +295,7 @@ private class EventValidator {
 		if (page.priority!=null && !["below","same","above"].contains(page.priority)) throw new Error("优先级无效");
 		if (page.range!=null && !["self","front"].contains(page.range)) throw new Error("触发范围无效");
 		if (page.facing!=null) check(page.facing,"direction","facing");
+		if (page.entityDefUid!=null) check(page.entityDefUid,"nonnegative","entityDefUid");
 		for (key in ["walkAnime","stepAnime","directionFix","through","enabled","pressOnly"])
 			if (Reflect.hasField(page,key)) check(Reflect.field(page,key),"bool",key);
 		final g = page.graphic;

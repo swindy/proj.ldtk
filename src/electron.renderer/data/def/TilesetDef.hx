@@ -982,7 +982,7 @@ class TilesetDef {
 	}
 
 
-	inline function isTileRectInBounds(r:ldtk.Json.TilesetRect) {
+	public inline function isTileRectInBounds(r:ldtk.Json.TilesetRect) {
 		return ensureAtlasLoaded()
 			&& r.x>=0 && r.x+r.w-1<pxWid
 			&& r.y>=0 && r.y+r.h-1<pxHei;

@@ -228,18 +228,157 @@ dialog.event-window::backdrop { background: rgb(0 0 0 / 40%) }
 .me-condition .me-comparison { flex: 0 0 47px }
 .me-option { display: grid; align-items: center; grid-template-columns: 44px 1fr; color: var(--label) }
 .me-move button { margin-left: 44px }
-.me-graphic button[data-action=graphic], .me-characters button.gray {
+.me-graphic > button, .me-characters button.gray, .me-entity-preview {
   display: grid;
   place-items: center;
   padding: 0;
   background: repeating-conic-gradient(#252a33 0 25%, var(--bg-dark) 0 50%) 0 / 16px 16px;
   box-shadow: inset 0 0 0 1px var(--bg-light);
 }
-.me-graphic button[data-action=graphic] { flex: 1; min-height: 76px }
-.me-graphic button[data-action=graphic]:hover, .me-characters button.gray:hover {
+.me-graphic > button {
+  flex: 1;
+  min-height: 76px;
+  align-content: center;
+  grid-template-columns: minmax(0,1fr);
+  gap: 5px;
+  text-transform: none;
+}
+.me-graphic .me-section-title button {
+  margin-left: auto;
+  height: 22px;
+  padding: 0 5px 1px;
+  font-size: 12px;
+}
+.me-graphic > button:hover, .me-characters button.gray:hover {
   background-color: var(--bg-light);
   outline: 2px solid white;
   outline-offset: -2px;
+}
+.me-graphic .icon.entityPreview, .me-entity-preview .icon.entityPreview { margin: 0 }
+.me-entity-name {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.me-missing-entity { white-space: normal; color: #ffa386 }
+.me-popup.event-window.me-entity-browser {
+  width: min(680px,94vw);
+  min-width: 0;
+}
+.me-entity-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+  height: clamp(224px, 38vh, 278px);
+  gap: 14px;
+  margin: 14px;
+}
+.me-entity-sidebar {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+.me-entity-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--label);
+}
+.me-entity-search input[type=search] {
+  height: 30px;
+  background: var(--bg-dark) url("icons/search.svg") 7px center / 15px no-repeat;
+  padding-left: 27px;
+}
+.me-entity-search span { font-size: 12px }
+.me-entity-list, .me-entity-detail {
+  overflow: auto;
+  border: 1px solid var(--bg-light);
+  border-radius: 3px;
+  background: var(--bg-dark);
+}
+.me-entity-list {
+  padding: 3px;
+  overscroll-behavior: contain;
+}
+.me-entity-list [hidden] { display: none }
+.me-entity-list button.me-entity-group {
+  width: 100%;
+  height: 21px;
+  padding: 0 4px 0 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  text-transform: uppercase;
+  font: 12px Roboto, "Microsoft YaHei UI", sans-serif;
+  color: #ffcc80;
+  background: var(--bg-light) url("icons/collapsed.svg") left center no-repeat;
+  border-radius: 2px;
+  box-shadow: none;
+}
+.me-entity-list button.me-entity-group:not(:first-of-type) { margin-top: 6px }
+.me-entity-list button.me-entity-group[aria-expanded=true] {
+  background-color: var(--bg-lighter);
+  background-image: url("icons/expanded.svg");
+}
+.me-entity-list button.me-entity-group:hover { background-color: var(--accent); color: black }
+.me-entity-list button.gray:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: 38px;
+  padding: 0 6px;
+  text-align: left;
+  text-transform: none;
+  font-size: 14px;
+  color: color-mix(in srgb, var(--entity-color) 70%, white);
+  background: color-mix(in srgb, var(--entity-color) 28%, #313843);
+  border-left: 6px solid var(--entity-color);
+  border-radius: 0;
+  box-shadow: none;
+}
+.me-entity-list button.gray:is(:hover, [aria-pressed=true]) {
+  outline: 1px solid white;
+  outline-offset: -1px;
+}
+.me-entity-list button.gray[aria-pressed=true] {
+  background: color-mix(in srgb, var(--entity-color) 34%, white);
+  color: black;
+}
+.me-entity-list button.gray > .entityPreview { flex: none; margin: 0 }
+.me-entity-empty { padding: 24px 10px; text-align: center; color: var(--label) }
+.me-entity-preview {
+  height: 66%;
+  min-height: 144px;
+  box-shadow: none;
+  border-bottom: 1px solid var(--bg-light);
+}
+.me-entity-preview:only-child { height: 100%; border: none }
+.me-entity-preview .icon.entityPreview { max-width: 90%; max-height: 88%; aspect-ratio: 1 }
+.me-entity-preview .entityPreview :is(img,canvas), .me-graphic .entityPreview img { object-fit: contain }
+.me-entity-info { padding: 10px 12px; overflow-wrap: anywhere }
+.me-entity-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap }
+.me-entity-heading strong { font-size: 15px }
+.me-entity-heading span { color: var(--label); font-size: 12px; white-space: nowrap }
+.me-entity-doc { margin-top: 5px; color: var(--label); white-space: pre-wrap }
+.me-popup.me-entity-browser .me-actions {
+  border-top: 1px solid var(--bg-light);
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--bg-dark);
+}
+.me-entity-browser .me-actions .me-hint { margin-right: auto }
+.me-entity-browser .me-actions button { min-width: 76px; height: 30px }
+@media (max-width: 600px) {
+  .me-entity-columns { margin: 8px; gap: 8px }
+  .me-entity-search span, .me-entity-browser .me-hint { display: none }
+  .me-entity-browser [data-action=clear-entity] { margin-right: auto }
 }
 .me-sprite { display: block; image-rendering: pixelated }
 .me-empty { background: var(--bg-med); color: var(--label); padding: 3px 6px }
@@ -266,8 +405,16 @@ dialog.event-window::backdrop { background: rgb(0 0 0 / 40%) }
 .me-popup :is(p,.me-actions,.me-graphic-tools,.me-sequence) { margin: 14px }
 .me-popup p { max-width: 420px; overflow-wrap: anywhere }
 .me-popup .me-actions { justify-content: flex-end }
-.me-graphic-tools label { display: flex; align-items: center; gap: 4px; white-space: nowrap }
-.me-graphic-tools label select { width: 70px; flex: none }
+.me-graphic-tools { flex-wrap: wrap }
+.me-graphic-tools label {
+  display: grid;
+  grid-template-columns: max-content 70px;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.me-graphic-tools input { flex: 1 0 72px }
+.me-graphic-tools span:empty { display: none }
 .me-graphic-tools span { color: var(--label); margin-left: auto }
 .me-characters {
   display: grid;
